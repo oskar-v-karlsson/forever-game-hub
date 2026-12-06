@@ -408,3 +408,122 @@ H.test("own game popup ignores the spectate setting and can be reopened after cl
         H.ok(ns.UI.frame:IsShown() ~= before, "/fgh show toggles the hub when you have no game")
     end)
 end)
+
+H.test("wagers: invite text, stake on the card, double or nothing, pay now and the Wagers pane", function()
+    local globals = foreverGlobals()
+    local trades = {}
+    globals.InitiateTrade = function(unit) trades[#trades + 1] = unit end
+    globals.SetTradeMoney = function() error("the addon must never set trade money") end
+    withAddon(globals, function(ns, fire, env)
+        fire("ADDON_LOADED", "ForeverGameHub")
+        fire("PLAYER_LOGIN")
+        local P, Sp, Effects, DR = ns.Protocol, ns.Spectator, ns.Effects, ns.DeathRoll
+        local function msg(sender, ...) fire("CHAT_MSG_ADDON", P.PREFIX, P.Encode("DR", ...), "PARTY", sender) end
+        local function roll(name, value, max) fire("CHAT_MSG_SYSTEM", string.format("%s rolls %d (1-%d)", name, value, max)) end
+        SlashCmdList.FOREVERGAMEHUB("")
+        ns.UI:ShowPane("wagers")
+        H.ok(ns.UI.panes.wagers.frame, "wagers pane builds with an empty ledger")
+
+        -- Percy Fawcett challenges Cyrian Hollowlight from 100 for a 6-digit stake.
+        msg("Percy", "INV", "g1", "Percy Fawcett", "Cyrian Hollowlight", 100, "i", 999999, "g1", "", 1)
+        local invite = env.popups[#env.popups]
+        H.eq(invite.which, ns.UI.INVITE_POPUP)
+        H.eq(invite.a, "Percy Fawcett")
+        H.eq(invite.b, "100 for 999999g")
+        H.ok(StaticPopupDialogs[ns.UI.INVITE_POPUP].text:find("honour-based", 1, true))
+        StaticPopupDialogs[ns.UI.INVITE_POPUP].OnAccept(nil, invite.data)
+        msg("Percy", "STA", "g1")
+        local s = DR.sessions.g1
+        H.eq(s.status, "active")
+        local f = Sp.frame
+        H.ok(visible(f.stake) and f.stake:GetText():find("999999g", 1, true), "stake under VS")
+        H.ok(visible(f.wager) and f.wager:GetText():find("Wager: 999999g", 1, true))
+        H.eq(f._height, Sp.HEIGHT + Sp.WAGER_ROW)
+        H.eq(f.stake._wordWrap, false)
+        H.eq(f.wager._wordWrap, false)
+
+        roll("Percy Fawcett", 50, 100)
+        roll("Cyrian Hollowlight", 1, 50)
+        H.eq(s.status, "finished")
+        H.eq(Effects.banner.title:GetText(), "DEFEAT!")
+        H.eq(Effects.banner.sub:GetText(), "You owe Percy Fawcett 999999g")
+        H.ok(f.wager:GetText():find("You owe Percy Fawcett 999999g", 1, true))
+        H.ok(visible(f.doubleButton) and visible(f.payButton), "loser's end card offers double or nothing and pay now")
+        H.eq(f.doubleButton:GetText(), "Double or nothing (1999998g)")
+        H.ok(not visible(f.rollButton))
+        H.eq(f._height, Sp.HEIGHT + Sp.WAGER_ROW)
+
+        f.payButton._scripts.OnClick(f.payButton)
+        H.eq(trades[1], "party1", "pay now opens a trade with the winner")
+        H.ok(H.contains(env.printed, "Enter 999999g in the trade window."))
+
+        -- Collapsed tracker shows the stake too.
+        SlashCmdList.FOREVERGAMEHUB("set compactSpectator on")
+        H.ok(f.slimText:GetText():find("999999g", 1, true))
+        SlashCmdList.FOREVERGAMEHUB("set compactSpectator off")
+
+        f.doubleButton._scripts.OnClick(f.doubleButton)
+        H.eq(s.don.state, "offered")
+        H.ok(not visible(f.doubleButton) and not visible(f.payButton), "no buttons while the offer is open")
+        H.ok(f.wager:GetText():find("Double or nothing offered (1999998g)", 1, true))
+
+        -- Percy accepts and hosts the linked game; Cyrian's client accepts it automatically.
+        msg("Percy", "DNA", "g1", "a")
+        H.eq(s.don.state, "accepted")
+        msg("Percy", "INV", s.don.newId, "Percy Fawcett", "Cyrian Hollowlight", 100, "i", 1999998, "g1", "Cyrian Hollowlight", 2)
+        local link = DR.sessions[s.don.newId]
+        H.eq(link.status, "accepting")
+        H.eq(env.popups[#env.popups], invite, "no invite popup for the linked game")
+        msg("Percy", "STA", link.id)
+        H.eq(link.status, "active")
+        H.ok(f.stake:GetText():find("1999998g", 1, true))
+        H.ok(f.wager:GetText():find("(double or nothing)", 1, true))
+        roll("Percy Fawcett", 1, 100)
+        H.eq(link.status, "finished")
+        H.eq(Effects.banner.title:GetText(), "VICTORY!")
+        H.eq(Effects.banner.sub:GetText(), "Double or nothing: the debt is cancelled")
+        H.ok(not visible(f.doubleButton) and not visible(f.payButton))
+
+        -- Cyrian wins a 50g game from the hub panel's wager box; Agatha answers with double or nothing.
+        env.now = env.now + 1
+        ns.UI:ShowPane("DR")
+        local panel = ns.UI.panes.DR.frame
+        panel.opponentBox:SetText("Agatha Christiansen")
+        panel.limitBox:SetText("100")
+        panel.wagerBox:SetText("50")
+        panel.challengeButton._scripts.OnClick(panel.challengeButton)
+        local g2 = DR:MyGame()
+        H.eq(g2.wager, 50)
+        msg("Agatha", "ACC", g2.id)
+        roll("Cyrian Hollowlight", 10, 100)
+        roll("Agatha Christiansen", 1, 10)
+        H.eq(Effects.banner.sub:GetText(), "Agatha Christiansen owes you 50g")
+        H.ok(not visible(f.doubleButton) and not visible(f.payButton), "the winner gets no wager buttons")
+        msg("Agatha", "DON", g2.id, "x1", 100)
+        local offer = env.popups[#env.popups]
+        H.eq(offer.which, ns.UI.DOUBLE_POPUP)
+        H.eq(offer.a, "Agatha Christiansen")
+        H.eq(offer.b, "100 for 100g")
+        env.popups.hidden = nil
+        StaticPopupDialogs[ns.UI.DOUBLE_POPUP].OnCancel(nil, offer.data, "clicked")
+        H.eq(g2.don.state, "declined")
+        H.ok(env.popups.hidden, "offer popup closed")
+
+        -- Everything settles; the Wagers pane lists the open debt and Mark paid moves it to the history.
+        env.now = env.now + DR.DOUBLE_WINDOW + 1
+        ns.Hub:Tick(env.now)
+        H.eq(#ns.ledger:Open(), 1)
+        H.ok(ForeverGameHubCharDB.wagers.entries[1], "stored per character")
+        ns.UI:ShowPane("wagers")
+        local pane = ns.UI.panes.wagers.frame
+        local row = pane.rows[1]
+        H.ok(visible(row))
+        H.eq(row.text:GetText(), "Agatha Christiansen owes you 50g")
+        H.ok(not row.pay._shown, "no pay button for money you're owed")
+        H.ok(not pane.rows[2]._shown)
+        row.paid._scripts.OnClick(row.paid)
+        H.eq(#ns.ledger:Open(), 0)
+        H.ok(not pane.rows[1]._shown, "pane refreshed after mark paid")
+        H.eq(#trades, 1)
+    end)
+end)

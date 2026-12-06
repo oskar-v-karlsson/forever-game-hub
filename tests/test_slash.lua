@@ -7,11 +7,12 @@ local function client()
     return net, alice, bob
 end
 
-H.test("help lists commands and the no-gold rule", function()
+H.test("help lists commands and the honour-based wager rule", function()
     local _, alice = client()
     alice.Slash.Handle("help")
     H.ok(H.contains(alice.printed, "/fgh dr"))
-    H.ok(H.contains(alice.printed, "No gold is handled"))
+    H.ok(H.contains(alice.printed, "/fgh wagers"))
+    H.ok(H.contains(alice.printed, "the addon never moves gold"))
 end)
 
 H.test("dr parses name and limit, a lone number means target + limit", function()

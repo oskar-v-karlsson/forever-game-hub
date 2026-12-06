@@ -34,6 +34,14 @@ function DR:CreatePanel(parent)
     lim:SetNumeric(true)
     lim:SetMaxLetters(7)
     lim:SetText(tostring(ns.Settings.Get("defaultLimit")))
+    local wagerLabel = UI.MakeText(p, "GameFontNormal")
+    wagerLabel:SetPoint("LEFT", lim, "RIGHT", 14, 0)
+    wagerLabel:SetText("Wager (g)")
+    local wager = UI.MakeEditBox(p, 64)
+    wager:SetPoint("LEFT", wagerLabel, "RIGHT", 8, 0)
+    wager:SetNumeric(true)
+    wager:SetMaxLetters(7)
+    p.wagerBox = wager
 
     local challenge = UI.MakeButton(p, "Challenge", 100)
     challenge:SetPoint("TOPLEFT", limLabel, "BOTTOMLEFT", 0, -12)
@@ -55,7 +63,7 @@ function DR:CreatePanel(parent)
 
     local footer = UI.MakeText(p, "GameFontDisableSmall", 320)
     footer:SetPoint("BOTTOMLEFT")
-    footer:SetText("Roll from the game popup. Results come only from Blizzard's /roll. No gold is handled.")
+    footer:SetText("Roll from the game popup; results come from Blizzard's /roll. Wagers are honour-based: no gold is moved, settle by trade or mail.")
     local cancel = UI.MakeButton(p, "Cancel", 80)
     cancel:SetPoint("BOTTOMLEFT", footer, "TOPLEFT", 0, 8)
     local rematch = UI.MakeButton(p, "Rematch", 90)
@@ -66,13 +74,14 @@ function DR:CreatePanel(parent)
         if not (ns.Spectator and ns.Spectator:ShowPopup()) then ns.Print("The game popup can't be shown right now.") end
     end)
     p.popupButton = popup
+    p.challengeButton, p.opponentBox, p.limitBox = challenge, opp, lim
 
     useTarget:SetScript("OnClick", function()
         local target = ns.TargetName()
         if target then opp:SetText(target) else ns.Print("Target a player first.") end
     end)
-    challenge:SetScript("OnClick", function() report(DR:Challenge(opp:GetText(), lim:GetText(), false)) end)
-    manual:SetScript("OnClick", function() report(DR:Challenge(opp:GetText(), lim:GetText(), true)) end)
+    challenge:SetScript("OnClick", function() report(DR:Challenge(opp:GetText(), lim:GetText(), false, wager:GetText())) end)
+    manual:SetScript("OnClick", function() report(DR:Challenge(opp:GetText(), lim:GetText(), true, wager:GetText())) end)
     cancel:SetScript("OnClick", function() report(DR:Cancel()) end)
     rematch:SetScript("OnClick", function() report(DR:Rematch()) end)
 

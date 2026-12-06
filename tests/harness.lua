@@ -7,6 +7,7 @@ H.ADDON_FILES = {
     "Core/Namespace.lua",
     "Core/Settings.lua",
     "Core/Stats.lua",
+    "Core/Ledger.lua",
     "Core/Protocol.lua",
     "Core/RollParser.lua",
     "Core/Compat.lua",

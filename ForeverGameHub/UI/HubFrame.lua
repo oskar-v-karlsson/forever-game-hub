@@ -74,6 +74,7 @@ function UI:Build()
         end
     end
     y = y + 12
+    addNav("wagers", "Wagers", function(parent) return UI:CreateWagersPane(parent) end)
     addNav("stats", "Stats", function(parent) return UI:CreateStatsPane(parent) end)
     addNav("settings", "Settings", function(parent) return UI:CreateSettingsPane(parent) end)
 
@@ -143,6 +144,78 @@ function UI:CreateStatsPane(parent)
     return p
 end
 
+-- Open wagers (with Mark paid, and Pay now for debts you owe) and a settled history.
+UI.WAGER_ROWS = 6
+
+function UI:CreateWagersPane(parent)
+    local p = CreateFrame("Frame", nil, parent)
+    local header = UI.MakeText(p, "GameFontNormalLarge")
+    header:SetPoint("TOPLEFT")
+    header:SetText("Wagers")
+    local openHeader = UI.MakeText(p, "GameFontNormal")
+    openHeader:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -8)
+    openHeader:SetText("Open")
+    local empty = UI.MakeText(p, "GameFontDisable", 320)
+    empty:SetPoint("TOPLEFT", openHeader, "BOTTOMLEFT", 0, -6)
+    empty:SetText("No open wagers.")
+
+    -- Each row: description (one line, 160 wide), then "Pay now" (60) and "Paid" (50) buttons on the right.
+    p.rows = {}
+    for i = 1, UI.WAGER_ROWS do
+        local row = CreateFrame("Frame", nil, p)
+        row:SetSize(332, 22)
+        row:SetPoint("TOPLEFT", openHeader, "BOTTOMLEFT", 0, -4 - (i - 1) * 24)
+        row.text = UI.MakeText(row, "GameFontHighlightSmall", 210)
+        row.text:SetPoint("LEFT", row, "LEFT", 0, 0)
+        if row.text.SetWordWrap then row.text:SetWordWrap(false) end
+        row.paid = UI.MakeButton(row, "Paid", 50, 20)
+        row.paid:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+        row.pay = UI.MakeButton(row, "Pay now", 64, 20)
+        row.pay:SetPoint("RIGHT", row.paid, "LEFT", -4, 0)
+        row.paid:SetScript("OnClick", function()
+            if row.entry then ns.ledger:MarkPaid(row.entry, ns.ServerTime()) end
+        end)
+        row.pay:SetScript("OnClick", function()
+            local e = row.entry
+            if not e then return end
+            local ok, err = ns.DeathRoll:PayNow(e.opponent, e.amount)
+            if not ok and err then ns.Print(err) end
+        end)
+        row:Hide()
+        p.rows[i] = row
+    end
+
+    local settledHeader = UI.MakeText(p, "GameFontNormal")
+    settledHeader:SetPoint("TOPLEFT", openHeader, "BOTTOMLEFT", 0, -8 - UI.WAGER_ROWS * 24)
+    settledHeader:SetText("Settled")
+    local settled = UI.MakeText(p, "GameFontHighlightSmall", 320)
+    settled:SetPoint("TOPLEFT", settledHeader, "BOTTOMLEFT", 0, -6)
+    if settled.SetMaxLines then settled:SetMaxLines(5) end
+    local note = UI.MakeText(p, "GameFontDisableSmall", 320)
+    note:SetPoint("BOTTOMLEFT")
+    note:SetText("Wagers are honour-based and stored per character. The addon never moves gold: settle by trade or mail.")
+
+    function p:Refresh()
+        if not ns.ledger then return end
+        local open = ns.ledger:Open()
+        empty:SetShown(#open == 0)
+        for i, row in ipairs(p.rows) do
+            local e = open[i]
+            row.entry = e
+            row:SetShown(e ~= nil)
+            if e then
+                row.text:SetText(ns.Ledger.Describe(e))
+                row.pay:SetShown(e.dir == "owe")
+            end
+        end
+        local lines = {}
+        local done = ns.ledger:Settled()
+        for i = 1, math.min(5, #done) do lines[i] = ns.Ledger.Describe(done[i]) end
+        settled:SetText(#lines > 0 and table.concat(lines, "\n") or "Nothing settled yet.")
+    end
+    return p
+end
+
 function UI:CreateSettingsPane(parent)
     local p = CreateFrame("Frame", nil, parent)
     local header = UI.MakeText(p, "GameFontNormalLarge")
@@ -174,11 +247,14 @@ end
 -- Invitation dialog ---------------------------------------------------------------
 
 local INVITE_POPUP = "FOREVERGAMEHUB_DEATHROLL_INVITE"
+local DOUBLE_POPUP = "FOREVERGAMEHUB_DEATHROLL_DOUBLE"
+UI.INVITE_POPUP, UI.DOUBLE_POPUP = INVITE_POPUP, DOUBLE_POPUP
+local HONOUR = "Wagers are honour-based: this addon never moves gold."
 
 local function registerInvitePopup()
     if type(StaticPopupDialogs) ~= "table" or StaticPopupDialogs[INVITE_POPUP] then return end
     StaticPopupDialogs[INVITE_POPUP] = {
-        text = "%s challenges you to a Death Roll from 1-%s.\n\nNo gold is handled by this addon.",
+        text = "%s challenges you to a Death Roll: 1-%s\n\n" .. HONOUR,
         button1 = ACCEPT or "Accept",
         button2 = DECLINE or "Decline",
         OnAccept = function(_, data)
@@ -195,17 +271,54 @@ local function registerInvitePopup()
     }
 end
 
+-- The winner's answer to a double-or-nothing offer. Letting it time out declines it (DeathRoll does that too).
+local function registerDoublePopup()
+    if type(StaticPopupDialogs) ~= "table" or StaticPopupDialogs[DOUBLE_POPUP] then return end
+    StaticPopupDialogs[DOUBLE_POPUP] = {
+        text = "%s offers double or nothing: 1-%s\n\nIf they win, nobody owes anything. " .. HONOUR,
+        button1 = ACCEPT or "Accept",
+        button2 = DECLINE or "Decline",
+        OnAccept = function(_, data)
+            local ok, err = ns.DeathRoll:AnswerDouble(data and data.id, true)
+            if not ok and err then ns.Print(err) end
+        end,
+        OnCancel = function(_, data, reason)
+            if reason == "clicked" or reason == "timeout" then
+                ns.DeathRoll:AnswerDouble(data and data.id, false, reason == "timeout" and "timeout" or nil)
+            end
+        end,
+        timeout = ns.DeathRoll.DOUBLE_TIMEOUT,
+        whileDead = true,
+        hideOnEscape = true,
+        preferredIndex = 3,
+    }
+end
+
+local function hidePopup(which)
+    if type(StaticPopup_Hide) == "function" then StaticPopup_Hide(which) end
+end
+
 ns.On("DEATHROLL", function(kind, s)
+    local player = ns.PlayerName()
     if not s then
         -- a spectated game was dropped; just redraw
-    elseif kind == "invited" and ns.Util.SameName(s.guest, ns.PlayerName()) and type(StaticPopup_Show) == "function" then
+    elseif kind == "invited" and ns.Util.SameName(s.guest, player) and type(StaticPopup_Show) == "function" then
         registerInvitePopup()
         UI.inviteId = s.id
-        StaticPopup_Show(INVITE_POPUP, ns.Util.ShortName(s.host), tostring(s.limit), { id = s.id })
+        StaticPopup_Show(INVITE_POPUP, ns.Util.ShortName(s.host), tostring(s.limit) .. ns.DeathRoll.StakeText(s), { id = s.id })
+    elseif kind == "double_offered" and s.don and ns.Util.SameName(s.winner, player) and type(StaticPopup_Show) == "function" then
+        registerDoublePopup()
+        UI.doubleId = s.id
+        StaticPopup_Show(DOUBLE_POPUP, ns.Util.ShortName(s.loser),
+            string.format("%d for %s", s.limit, ns.Util.Gold(s.don.stake)), { id = s.id })
     elseif s.id == UI.inviteId and s.status ~= "invited" then
         UI.inviteId = nil
-        if type(StaticPopup_Hide) == "function" then StaticPopup_Hide(INVITE_POPUP) end
+        hidePopup(INVITE_POPUP)
+    elseif s.id == UI.doubleId and not (s.don and s.don.state == "offered") then
+        UI.doubleId = nil
+        hidePopup(DOUBLE_POPUP)
     end
     UI:Refresh()
 end)
+ns.On("WAGERS", function() UI:Refresh() end)
 ns.On("SETTINGS_CHANGED", function() UI:Refresh() end)

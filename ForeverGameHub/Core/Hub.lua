@@ -13,6 +13,7 @@ ns.Hub = Hub
     :OnMessage(msg, sender, channel)   decoded addon message for this game
     :OnSystemRoll(name, value, min, max)  a Blizzard /roll result seen by this client
     :OnTick(now)                        called about twice a second
+    :OnShutdown(now)                    logout or /reload (in-memory state is about to be lost)
     :CreatePanel(parent) -> frame       hub pane; frame:Refresh() is called when shown
 ]]
 function Hub:RegisterGame(def)
@@ -62,14 +63,22 @@ function Hub:Tick(now)
     end
 end
 
+function Hub:Shutdown(now)
+    for _, def in ipairs(self.order) do
+        if def.OnShutdown then def:OnShutdown(now) end
+    end
+end
+
 -- `saved` is account-wide (settings, frame positions); `charSaved` is per character (stats).
 function ns.InitDB(saved, charSaved)
     saved = type(saved) == "table" and saved or {}
     charSaved = type(charSaved) == "table" and charSaved or {}
     saved.stats = nil -- pre-release builds kept stats account-wide; they can't be attributed to a character
     charSaved.stats = charSaved.stats or {}
+    if type(charSaved.wagers) ~= "table" then charSaved.wagers = {} end
     ns.db, ns.charDb = saved, charSaved
     ns.Settings.Init(saved)
     ns.stats = ns.Stats.New(charSaved.stats)
+    ns.ledger = ns.Ledger.New(charSaved.wagers)
     return saved, charSaved
 end
