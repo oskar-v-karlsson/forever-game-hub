@@ -1,6 +1,6 @@
 # Forever Game Hub
 
-A party-games addon for **World of Warcraft: Forever**. The first game is **Death Roll**. Party and raid members watching a game see popups, a live tracker and sound effects, and each player keeps local stats. The hub is built so that more games can be added later.
+A party-games addon for **World of Warcraft: Forever**. The first game is **Death Roll**. Party and raid members watching a game see a live duel-card popup, banners and sound effects, and each player keeps local stats. The hub is built so that more games can be added later.
 
 > **No gold is ever handled.** The addon does no wagering, trading or payments. It only tracks rolls.
 
@@ -15,19 +15,25 @@ The TOC targets Forever only, with `## Interface: 16001` and `## AllowLoadGameTy
 1. Challenge a player with `/fgh dr <name> <number>`, e.g. `/fgh dr Percy Fawcett 1000`, or target them and type `/fgh dr 1000`. You can also use the hub window (`/fgh`). Full two-word names work; a typed name is capitalized per word, and names of group members or your target are used exactly as the game reports them.
 2. They accept or decline from the popup or with `/fgh accept` / `/fgh decline`.
 3. Players take turns rolling `1-N`, starting with the challenger. Each roll becomes the next `N`. Whoever rolls a **1** loses.
-4. Roll with the hub's **Roll** button, `/fgh roll`, or a plain `/roll N`. A roll with the wrong range or out of turn doesn't count.
+4. Roll with the big **Roll** button in the game popup, `/fgh roll`, or a plain `/roll N`. A roll with the wrong range or out of turn doesn't count.
 5. When the game ends, `/fgh rematch` starts a new one.
 
 If your opponent doesn't have the addon, use a **manual game** (`/fgh manual <name> <number>`). Your client tracks both players' `/roll` results.
 
-### Spectators
+### The game popup (duel card)
 
-Party and raid members with the addon see:
-- a compact, movable tracker showing the current range, whose turn it is and a tension bar
-- a "danger zone" warning when the range drops to 10 or less
-- a finale banner, screen flash and sound when someone rolls a 1
+Both players and party/raid spectators with the addon get a movable popup for the current game:
 
-Each of these can be turned off (see Settings below).
+- **Face-off:** both players' portraits and names, with "VS" between them. The player whose turn it is glows.
+- **The current max** is a big number in the middle. On each roll it counts down from the old max to the new one. Its colour runs from green through yellow to red as the range shrinks, on a log scale relative to the starting number. The bar below uses the same colour.
+- **Roll history** is a chain like `1000 > 523 > 88 > 12 > 1`, coloured the same way. Long games keep the start and the latest rolls (`1000 > ... > 88 > 12 > 1`). A `*` marks an unverified roll.
+- **Roll button:** players get a big **ROLL 1-N** button. It glows and pulses on your turn and is dimmed otherwise. Spectators don't get one, and the hub window has none.
+- **Low rolls** (10 or less, or 5% of the range or less) flash the screen and shake the popup. The camera is never touched.
+- **The end:** the loser's portrait gets a skull, and a big banner shows **VICTORY!** for the winner, **DEFEAT!** with a skull for the loser, and "X wins / Y loses" for spectators.
+- **Collapse:** the **-** button shrinks the popup to a slim one-line tracker showing the names, the current max, whose turn it is and the last roll, with a small Roll button for players. **+** expands it again. The choice is saved (`compactSpectator`).
+- **Closing and reopening:** the close button hides the popup for the current game. Bring it back with **Show game popup** in the hub's Death Roll tab or `/fgh show`. Your own game's popup ignores the `spectate` setting, so you always keep your Roll button.
+
+Every effect can be turned off (see Settings below).
 
 ## Minimap button
 
@@ -38,6 +44,7 @@ A dice button on the minimap ring opens and closes the hub, like `/fgh`. Drag it
 | Command | What it does |
 | --- | --- |
 | `/fgh` (or `/gamehub`) | Open or close the hub window |
+| `/fgh show` | Reopen your game's popup after closing it (opens the hub when you have no game) |
 | `/fgh dr [name] [number]` | Challenge a player, or your target. The name can be two words (`/fgh dr Percy Fawcett 1000`); leave out the number to use your last starting number |
 | `/fgh manual [name] [number]` | Track a game against someone without the addon |
 | `/fgh accept`, `/fgh decline` | Answer a challenge |
@@ -55,12 +62,13 @@ A dice button on the minimap ring opens and closes the hub, like `/fgh`. Drag it
 
 | Option | What it controls |
 | --- | --- |
-| `effects` | Screen flashes |
+| `effects` | Screen flashes, count-down and pulsing animations |
+| `shake` | Shake the game popup on low rolls |
 | `popups` | Banners |
 | `sounds` | Sounds |
-| `spectate` | Show other players' games |
-| `hideInCombat` | Suppress effects and the tracker while you're in combat |
-| `compactSpectator` | One-line tracker |
+| `spectate` | Show the game popup for other players' games (your own game always has one) |
+| `hideInCombat` | Suppress effects and the game popup while you're in combat |
+| `compactSpectator` | Collapse the game popup to a slim tracker (also the **-**/**+** button on the popup) |
 | `minimap` | Minimap button (on by default; same as `/fgh minimap on\|off`) |
 
 The same settings are in the hub's Settings tab.
@@ -155,7 +163,7 @@ Every push to `main` (a merged PR) makes a release automatically (`.github/workf
   - sound IDs
   - StaticPopup behaviour
 - Stats are saved per character (`ForeverGameHubCharDB`) and only count games your client saw end. Settings are account-wide.
-- The game tracker drops a spectated game when either player leaves your group, or after 5 minutes without activity.
+- The game popup drops a spectated game when either player leaves your group, or after 5 minutes without activity.
 - Players outside your group are messaged by whisper, which may not reach every realm or faction. Spectating only works within your party or raid.
 
 ## License

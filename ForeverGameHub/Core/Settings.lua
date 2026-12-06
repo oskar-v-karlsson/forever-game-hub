@@ -5,6 +5,7 @@ ns.Settings = Settings
 
 Settings.defaults = {
     effects = true,
+    shake = true,
     popups = true,
     sounds = true,
     hideInCombat = true,
@@ -19,15 +20,16 @@ Settings.defaults = {
 }
 
 -- Boolean options exposed in the settings pane and via /fgh set.
-Settings.toggles = { "effects", "popups", "sounds", "hideInCombat", "spectate", "compactSpectator", "minimap" }
+Settings.toggles = { "effects", "shake", "popups", "sounds", "hideInCombat", "spectate", "compactSpectator", "minimap" }
 
 Settings.labels = {
     effects = "Screen flashes and tension effects",
+    shake = "Shake the game popup on low rolls",
     popups = "Popup banners",
     sounds = "Sound effects",
     hideInCombat = "Mute and hide effects/tracker in combat",
-    spectate = "Show the game tracker for group games",
-    compactSpectator = "Compact game tracker",
+    spectate = "Show the game popup for games you watch",
+    compactSpectator = "Collapse the game popup to a slim tracker",
     minimap = "Show minimap button",
 }
 
