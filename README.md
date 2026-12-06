@@ -12,7 +12,7 @@ The TOC targets Forever only, with `## Interface: 16001` and `## AllowLoadGameTy
 
 ## Death Roll
 
-1. Challenge a player with `/fgh dr <name> <number>`, or target them and type `/fgh dr 1000`. You can also use the hub window (`/fgh`).
+1. Challenge a player with `/fgh dr <name> <number>`, e.g. `/fgh dr Percy Fawcett 1000`, or target them and type `/fgh dr 1000`. You can also use the hub window (`/fgh`). Full two-word names work; a typed name is capitalized per word, and names of group members or your target are used exactly as the game reports them.
 2. They accept or decline from the popup or with `/fgh accept` / `/fgh decline`.
 3. Players take turns rolling `1-N`, starting with the challenger. Each roll becomes the next `N`. Whoever rolls a **1** loses.
 4. Roll with the hub's **Roll** button, `/fgh roll`, or a plain `/roll N`. A roll with the wrong range or out of turn doesn't count.
@@ -38,7 +38,7 @@ A dice button on the minimap ring opens and closes the hub, like `/fgh`. Drag it
 | Command | What it does |
 | --- | --- |
 | `/fgh` (or `/gamehub`) | Open or close the hub window |
-| `/fgh dr [name] [number]` | Challenge a player, or your target |
+| `/fgh dr [name] [number]` | Challenge a player, or your target. The name can be two words (`/fgh dr Percy Fawcett 1000`); leave out the number to use your last starting number |
 | `/fgh manual [name] [number]` | Track a game against someone without the addon |
 | `/fgh accept`, `/fgh decline` | Answer a challenge |
 | `/fgh roll`, `/fgh cancel`, `/fgh rematch` | In-game actions |
@@ -46,7 +46,8 @@ A dice button on the minimap ring opens and closes the hub, like `/fgh`. Drag it
 | `/fgh set <option> on\|off` | Change a setting |
 | `/fgh settings` | Show current settings |
 | `/fgh minimap on\|off` | Show or hide the minimap button |
-| `/fgh status` | Compatibility and messaging diagnostics |
+| `/fgh status` | Compatibility, messaging and name diagnostics |
+| `/fgh debug names` | Print the raw player, realm, target and group names as the client reports them |
 | `/fgh resetstats confirm` | Wipe this character's stats |
 | `/fgh help` | Show help |
 

@@ -191,9 +191,21 @@ end
 
 -- Player actions -----------------------------------------------------------------
 
+-- Names from the client (group members, the target) are kept exactly as given; only a name the player typed
+-- that matches neither is capitalized word by word ("percy fawcett" -> "Percy Fawcett").
+local function resolveOpponent(target)
+    if type(target) ~= "string" or Util.Trim(target) == "" then return nil end
+    local exact = ns.Comm.FindGroupMember(target)
+    if not exact then
+        local targetName = ns.TargetName()
+        if targetName and Util.SameName(targetName, target) then exact = targetName end
+    end
+    return Util.NormalizeName(exact or Util.CapitalizeName(target), ns.PlayerRealm())
+end
+
 function DR:Challenge(target, limit, manual)
     local player = me()
-    target = Util.NormalizeName(Util.CapitalizeName(target), ns.PlayerRealm())
+    target = resolveOpponent(target)
     if not target then return nil, "Choose an opponent: type a name or target a player." end
     if Util.SameName(target, player) then return nil, "You can't death roll yourself." end
     if limit == nil or limit == "" then limit = setting("defaultLimit") end

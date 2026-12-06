@@ -41,6 +41,38 @@ function Compat:Check()
     return r
 end
 
+local function quoted(v)
+    if v == nil then return "nil" end
+    if ns.IsSecret(v) then return "<secret>" end
+    return '"' .. tostring(v) .. '"'
+end
+
+local function call(fn, ...)
+    if type(fn) ~= "function" then return nil end
+    local ok, a, b = pcall(fn, ...)
+    if ok then return a, b end
+end
+
+-- Raw name values exactly as the client returns them, so the in-game format can be confirmed.
+function Compat:NameLines()
+    local name, realm = call(_G.UnitName, "player")
+    local lines = {
+        "Names as the client reports them:",
+        string.format('UnitName("player") = %s, %s', quoted(name), quoted(realm)),
+        "GetNormalizedRealmName() = " .. quoted(call(_G.GetNormalizedRealmName)),
+        'GetUnitName("target", true) = ' .. quoted(call(_G.GetUnitName, "target", true)),
+        "Addon player name = " .. quoted(ns.PlayerName()),
+    }
+    local units = ns.Comm and ns.Comm.GroupUnits() or {}
+    if #units == 0 then lines[#lines + 1] = "Group: not in a group" end
+    for _, unit in ipairs(units) do
+        local n, r = call(_G.UnitName, unit)
+        lines[#lines + 1] = string.format('%s: GetUnitName = %s, UnitName = %s, %s', unit,
+            quoted(call(_G.GetUnitName, unit, true)), quoted(n), quoted(r))
+    end
+    return lines
+end
+
 function Compat:StatusLines()
     local r = self.result or self:Check()
     local function yn(v) return v and "yes" or "no" end
