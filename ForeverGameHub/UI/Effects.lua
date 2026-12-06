@@ -1,5 +1,5 @@
 local _, ns = ...
-local Util, Settings = ns.Util, ns.Settings
+local Util, Settings, Style = ns.Util, ns.Settings, ns.Style
 
 -- Banners, screen flashes and sounds. Every call respects the user's settings
 -- (including "hide in combat") and silently does nothing if a client API is missing.
@@ -56,17 +56,25 @@ function Effects:GetBanner()
     f.title:SetPoint("TOP")
     f.sub = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
     f.sub:SetPoint("TOP", f.title, "BOTTOM", 0, -6)
+    -- Optional icon to the left of the title: a skull for the loser, a victory icon for the winner.
+    f.icon = f:CreateTexture(nil, "ARTWORK")
+    f.icon:SetSize(48, 48)
+    f.icon:SetPoint("RIGHT", f.title, "LEFT", -10, -8)
+    f.icon:Hide()
     f.anim = fadeGroup(f, 0.2, 2.6, 0.7)
     self.banner = f
     return f
 end
 
-function Effects:Banner(title, sub, r, g, b)
+function Effects:Banner(title, sub, r, g, b, icon)
     if not Settings.PresentationAllowed("popups") or not CreateFrame then return end
     local f = self:GetBanner()
     f.title:SetText(title or "")
     f.title:SetTextColor(r or 1, g or 0.82, b or 0)
     f.sub:SetText(sub or "")
+    f.iconPath = icon
+    if icon then f.icon:SetTexture(icon) end
+    f.icon:SetShown(icon ~= nil)
     f.anim:Stop()
     f:SetAlpha(1)
     f:Show()
@@ -90,6 +98,17 @@ function Effects:Flash(r, g, b)
     f.anim:Stop()
     f:Show()
     f.anim:Play()
+end
+
+Effects.SKULL = "Interface\\TargetingFrame\\UI-TargetingFrame-Skull"
+Effects.VICTORY = "Interface\\Icons\\INV_Misc_Dice_01"
+
+-- Flash the screen and shake the game popup when a roll lands low. Returns true if it fired.
+function Effects:LowRoll(r)
+    if not r or not Style.IsLowRoll(r.value, r.max) then return false end
+    self:Flash(1, 0.1, 0.1)
+    if ns.Spectator then ns.Spectator:Shake() end
+    return true
 end
 
 function Effects:Preview()
@@ -123,26 +142,27 @@ local function onDeathRoll(kind, s)
         Effects:Banner("Death Roll!", string.format("%s vs %s from 1-%d", host, guest, s.limit))
     elseif kind == "rolled" then
         Effects:Sound("roll")
+        Effects:LowRoll(s:LastRoll())
         if s:Tension() == "extreme" and not s.fxExtreme then
             s.fxExtreme = true
             Effects:Sound("tension")
-            Effects:Flash(1, 0.1, 0.1)
             Effects:Banner("Danger zone!", string.format("Next roll: 1-%d", s.max), 1, 0.25, 0.2)
         end
     elseif kind == "finished" then
         local loser, winner = Util.ShortName(s.loser), Util.ShortName(s.winner)
+        if ns.Spectator then ns.Spectator:Shake() end
         if Util.SameName(s.winner, player) then
             Effects:Sound("win")
             Effects:Flash(1, 0.82, 0)
-            Effects:Banner("You win!", string.format("%s rolled a 1", loser), 0.3, 1, 0.3)
+            Effects:Banner("VICTORY!", string.format("%s rolled a 1. You win the Death Roll!", loser), 1, 0.82, 0, Effects.VICTORY)
         elseif Util.SameName(s.loser, player) then
             Effects:Sound("lose")
             Effects:Flash(1, 0, 0)
-            Effects:Banner("You rolled a 1!", string.format("%s wins the Death Roll", winner), 1, 0.2, 0.2)
+            Effects:Banner("You rolled a 1!", string.format("%s wins the Death Roll", winner), 1, 0.2, 0.2, Effects.SKULL)
         else
             Effects:Sound("finale")
             Effects:Flash(1, 0.5, 0)
-            Effects:Banner(string.format("%s rolled a 1!", loser), string.format("%s wins the Death Roll", winner))
+            Effects:Banner(string.format("%s wins / %s loses", winner, loser), "Death Roll: a 1 was rolled", 1, 0.82, 0, Effects.SKULL)
         end
     end
 end

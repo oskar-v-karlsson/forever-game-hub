@@ -18,6 +18,7 @@ Core\Comm.lua
 Core\Hub.lua
 Games\DeathRoll\Session.lua
 Games\DeathRoll\DeathRoll.lua
+UI\Style.lua
 UI\Effects.lua
 UI\HubFrame.lua
 UI\Spectator.lua

@@ -24,8 +24,8 @@ local function newWidget(name)
 end
 
 local methods = {
-    CreateFontString = function() return newWidget() end,
-    CreateTexture = function() return newWidget() end,
+    CreateFontString = function(self) local w = newWidget(); w._parent = self; w._type = "FontString"; return w end,
+    CreateTexture = function(self) local w = newWidget(); w._parent = self; w._type = "Texture"; return w end,
     CreateAnimationGroup = function() return newWidget() end,
     CreateAnimation = function() return newWidget() end,
     SetText = function(self, t) self._text = t end,
@@ -38,8 +38,15 @@ local methods = {
     SetScript = function(self, k, fn) self._scripts[k] = fn end,
     RegisterEvent = function(self, e) self._events[e] = true end,
     SetEnabled = function(self, v) self._enabled = v end,
+    SetAlpha = function(self, v) self._alpha = v end,
+    SetHeight = function(self, v) self._height = v end,
+    SetTexture = function(self, v) self._texture = v end,
+    SetMaxLines = function(self, v) self._maxLines = v end,
+    SetWordWrap = function(self, v) self._wordWrap = v end,
     GetPoint = function() return "CENTER", nil, "CENTER", 0, 0 end,
-    IsPlaying = function() return false end,
+    Play = function(self) self._playing = true end,
+    Stop = function(self) self._playing = false end,
+    IsPlaying = function(self) return self._playing or false end,
     GetChecked = function(self) return self._checked end,
     SetChecked = function(self, v) self._checked = v end,
 }
@@ -50,36 +57,60 @@ newWidget = function(name)
     return w
 end
 
-H.test("full addon loads and runs a game through real events with UI enabled", function()
-    local popups, sounds, printed, compartment = {}, {}, {}, {}
-    local inCombat = false
+-- Shown and every ancestor shown.
+local function visible(w)
+    while w do
+        if not w._shown then return false end
+        w = rawget(w, "_parent")
+    end
+    return true
+end
+
+local function inside(w, ancestor)
+    while w do
+        if w == ancestor then return true end
+        w = rawget(w, "_parent")
+    end
+    return false
+end
+
+-- Loads the full TOC against the mocked API with `overrides` on top of the default globals, then runs fn.
+local function withAddon(overrides, fn)
+    local env = { popups = {}, sounds = {}, printed = {}, compartment = {}, rolls = {}, portraits = {}, inCombat = false, now = 500 }
     local globals = {
-        CreateFrame = function(_, name) local w = newWidget(name); w._shown = true; return w end,
+        CreateFrame = function(kind, name, parent)
+            local w = newWidget(name)
+            w._shown, w._type, w._parent = true, kind, parent
+            return w
+        end,
         UIParent = newWidget("UIParent"),
         UISpecialFrames = {},
         StaticPopupDialogs = {},
-        StaticPopup_Show = function(which, a, b, data) popups[#popups + 1] = { which = which, a = a, b = b, data = data } end,
-        StaticPopup_Hide = function() popups.hidden = true end,
+        StaticPopup_Show = function(which, a, b, data) env.popups[#env.popups + 1] = { which = which, a = a, b = b, data = data } end,
+        StaticPopup_Hide = function() env.popups.hidden = true end,
         SOUNDKIT = { READY_CHECK = 8960, IG_QUEST_LOG_OPEN = 844, RAID_WARNING = 8959, IG_QUEST_LIST_COMPLETE = 878 },
-        PlaySound = function(id) sounds[#sounds + 1] = id end,
+        PlaySound = function(id) env.sounds[#env.sounds + 1] = id end,
         GameTooltip = newWidget("GameTooltip"),
         Minimap = newWidget("Minimap"),
         GetCursorPosition = function() return 0, 0 end,
-        AddonCompartmentFrame = { RegisterAddon = function(_, data) compartment[#compartment + 1] = data end },
+        AddonCompartmentFrame = { RegisterAddon = function(_, data) env.compartment[#env.compartment + 1] = data end },
         SlashCmdList = {},
         C_Timer = { After = function() end, NewTicker = function() return {} end },
-        GetTime = function() return 500 end,
-        InCombatLockdown = function() return inCombat end,
+        GetTime = function() return env.now end,
+        InCombatLockdown = function() return env.inCombat end,
         UnitName = function() return "Bob" end,
         GetNormalizedRealmName = function() return "Realm" end,
-        DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) printed[#printed + 1] = m end },
+        RandomRoll = function(lo, hi) env.rolls[#env.rolls + 1] = { lo, hi } end,
+        DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) env.printed[#env.printed + 1] = m end },
         C_ChatInfo = {
             RegisterAddonMessagePrefix = function() return 0 end,
             SendAddonMessage = function() return 0 end,
         },
     }
+    for k, v in pairs(overrides or {}) do globals[k] = v end
     local saved = {}
     for k, v in pairs(globals) do saved[k] = _G[k]; _G[k] = v end
+    env.firstFrame = #frames + 1
     local ok, err = pcall(function()
         local ns = {}
         for _, file in ipairs(readToc()) do
@@ -91,6 +122,16 @@ H.test("full addon loads and runs a game through real events with UI enabled", f
         end
         H.ok(eventFrame, "Init registers events")
         local fire = function(...) eventFrame._scripts.OnEvent(eventFrame, ...) end
+        fn(ns, fire, env)
+    end)
+    for k in pairs(globals) do _G[k] = saved[k] end
+    ForeverGameHubDB, ForeverGameHubCharDB, SLASH_FOREVERGAMEHUB1, SLASH_FOREVERGAMEHUB2 = nil, nil, nil
+    if not ok then error(err, 0) end
+end
+
+H.test("full addon loads and runs a game through real events with UI enabled", function()
+    withAddon(nil, function(ns, fire, env)
+        local popups, sounds, printed, compartment = env.popups, env.sounds, env.printed, env.compartment
         fire("ADDON_LOADED", "ForeverGameHub")
         H.ok(type(ForeverGameHubDB) == "table", "saved variables initialized")
         H.ok(type(ForeverGameHubCharDB) == "table" and ForeverGameHubCharDB.stats, "stats live in per-character saved variables")
@@ -135,10 +176,10 @@ H.test("full addon loads and runs a game through real events with UI enabled", f
         fire("CHAT_MSG_SYSTEM", "Alice rolls 5 (1-20)")
         H.eq(s.max, 5)
         H.eq(s:Tension(), "extreme")
-        inCombat = true
+        env.inCombat = true
         fire("PLAYER_REGEN_DISABLED")
         H.ok(not ns.Spectator.frame:IsShown(), "tracker hidden in combat")
-        inCombat = false
+        env.inCombat = false
         fire("PLAYER_REGEN_ENABLED")
         H.ok(ns.Spectator.frame:IsShown())
         fire("CHAT_MSG_SYSTEM", "Bob rolls 1 (1-5)")
@@ -152,7 +193,157 @@ H.test("full addon loads and runs a game through real events with UI enabled", f
         SlashCmdList.FOREVERGAMEHUB("set spectate off")
         H.ok(not ns.Spectator.frame:IsShown())
     end)
-    for k in pairs(globals) do _G[k] = saved[k] end
-    ForeverGameHubDB, ForeverGameHubCharDB, SLASH_FOREVERGAMEHUB1, SLASH_FOREVERGAMEHUB2 = nil, nil, nil
-    if not ok then error(err, 0) end
+end)
+
+-- Forever client: UnitName returns (first name, surname) and there is no realm.
+local function foreverGlobals()
+    local units = {
+        player = { "Cyrian", "Hollowlight" },
+        party1 = { "Percy", "Fawcett" },
+        party2 = { "Agatha", "Christiansen" },
+    }
+    local portraits = {}
+    return {
+        UnitName = function(u) local n = units[u]; if n then return n[1], n[2] end end,
+        GetUnitName = function(u) local n = units[u]; if n then return n[1] .. " " .. n[2] end end,
+        GetNormalizedRealmName = function() return "" end,
+        UnitExists = function(u) return units[u] ~= nil end,
+        UnitIsPlayer = function(u) return units[u] ~= nil end,
+        IsInGroup = function() return true end,
+        IsInRaid = function() return false end,
+        GetNumSubgroupMembers = function() return 2 end,
+        SetPortraitTexture = function(tex, unit) portraits[#portraits + 1] = unit; tex._portrait = unit end,
+    }, portraits
+end
+
+H.test("duel card: spectator, host, guest, collapsed and end states with long two-word names", function()
+    local globals, portraits = foreverGlobals()
+    withAddon(globals, function(ns, fire, env)
+        fire("ADDON_LOADED", "ForeverGameHub")
+        fire("PLAYER_LOGIN")
+        local P, Sp, Effects, Settings = ns.Protocol, ns.Spectator, ns.Effects, ns.Settings
+        H.eq(ns.PlayerName(), "Cyrian Hollowlight")
+        local function msg(sender, ...) fire("CHAT_MSG_ADDON", P.PREFIX, P.Encode("DR", ...), "PARTY", sender) end
+        local function roll(name, value, max) fire("CHAT_MSG_SYSTEM", string.format("%s rolls %d (1-%d)", name, value, max)) end
+        local function settle(f) if f._scripts.OnUpdate then f._scripts.OnUpdate(f, 5) end end
+
+        -- Spectating Percy Fawcett vs Agatha Christiansen from 999999.
+        msg("Percy", "INV", "g1", "Percy Fawcett", "Agatha Christiansen", 999999, "i")
+        msg("Agatha", "ACC", "g1")
+        msg("Percy", "STA", "g1")
+        local s = ns.DeathRoll.sessions.g1
+        H.eq(s.status, "active")
+        local f = Sp.frame
+        H.ok(visible(f), "duel card shown to spectators")
+        H.ok(not visible(f.rollButton), "spectators get no roll button")
+        H.eq(f._height, Sp.HEIGHT_SPECTATOR)
+        H.eq(f.left.name:GetText(), "Percy Fawcett")
+        H.eq(f.right.name:GetText(), "Agatha Christiansen")
+        for _, fs in ipairs({ f.left.name, f.right.name, f.max, f.turn }) do
+            H.eq(fs._wordWrap, false, "single-line text never wraps into the next row")
+            H.eq(fs._maxLines, 1)
+        end
+        H.eq(f.history._maxLines, 2)
+        H.eq(f.max:GetText(), "999999")
+        H.ok(f.left.glow._shown and not f.right.glow._shown, "Percy's turn is highlighted")
+        H.eq(f.left.portrait._portrait, "party1")
+        H.eq(f.right.portrait._portrait, "party2")
+
+        local names, max = { "Percy Fawcett", "Agatha Christiansen" }, 999999
+        local values = { 876543, 765432, 654321, 543210, 432109, 321098, 210987, 109876, 98765, 8765, 765 }
+        for i, v in ipairs(values) do
+            roll(names[(i - 1) % 2 + 1], v, max)
+            max = v
+        end
+        settle(f)
+        H.eq(s.max, 765)
+        H.eq(f.max:GetText(), "765", "count-down lands on the rolled value")
+        local chain = f.history:GetText()
+        H.ok(chain:find("999999", 1, true) and chain:find("...", 1, true) and chain:find("765", 1, true), chain)
+        H.ok(f.right.glow._shown and not f.left.glow._shown, "Agatha's turn is highlighted")
+        H.ok(not (Effects.flash and visible(Effects.flash)), "no low-roll flash yet")
+
+        roll("Agatha Christiansen", 5, 765)
+        H.ok(Effects.flash and Effects.flash._shown, "low roll flashes the screen")
+        H.ok(Sp.shake, "low roll shakes the card")
+        H.ok(f._scripts.OnUpdate, "animation running")
+        settle(f)
+        H.eq(Sp.shake, nil)
+        H.eq(f._scripts.OnUpdate, nil, "OnUpdate removed when idle")
+
+        roll("Percy Fawcett", 1, 5)
+        H.eq(s.status, "finished")
+        settle(f)
+        H.eq(f.max:GetText(), "1")
+        H.ok(f.turn:GetText():find("Agatha Christiansen wins", 1, true) and f.turn:GetText():find("Percy Fawcett loses", 1, true))
+        H.ok(f.left.skull._shown and not f.right.skull._shown, "skull on the loser")
+        H.eq(Effects.banner.title:GetText(), "Agatha Christiansen wins / Percy Fawcett loses")
+        H.eq(Effects.banner.iconPath, Effects.SKULL)
+
+        -- Collapse to the slim tracker and back; the state is saved in settings.
+        f.collapseButton._scripts.OnClick(f.collapseButton)
+        H.eq(Settings.Get("compactSpectator"), true)
+        H.ok(visible(f.slim) and not visible(f.full), "slim tracker shown")
+        H.eq(f._height, Sp.HEIGHT_COLLAPSED)
+        H.ok(f.slimText:GetText():find("Percy Fawcett v Agatha Christiansen", 1, true))
+        H.eq(f.slimText._wordWrap, false)
+        f.collapseButton._scripts.OnClick(f.collapseButton)
+        H.ok(visible(f.full) and not visible(f.slim))
+
+        -- Host view: Cyrian Hollowlight challenges Percy Fawcett from 123456.
+        env.now = 510
+        H.ok(ns.DeathRoll:Challenge("Percy Fawcett", 123456))
+        local host = ns.DeathRoll:MyGame()
+        msg("Percy", "ACC", host.id)
+        H.eq(host.status, "active")
+        H.eq(f._height, Sp.HEIGHT)
+        local b = f.rollButton
+        H.ok(visible(b) and b._enabled, "roll button enabled on your turn")
+        H.eq(b:GetText(), "ROLL 1-123456")
+        H.ok(b.glow._shown and b.pulse._playing, "glowing and pulsing")
+        b._scripts.OnClick(b)
+        H.eq(env.rolls[1][1], 1)
+        H.eq(env.rolls[1][2], 123456)
+        roll("Cyrian Hollowlight", 4000, 123456)
+        H.ok(Sp.countdown and Sp.countdown.from == 123456 and Sp.countdown.to == 4000, "counts down from the old max")
+        H.ok(Sp.shake, "4000 of 123456 is a low roll")
+        H.ok(visible(b) and not b._enabled and b._alpha == 0.5, "dimmed on the opponent's turn")
+        H.ok(not b.glow._shown and not b.pulse._playing)
+        settle(f)
+        H.eq(f.max:GetText(), "4000")
+
+        SlashCmdList.FOREVERGAMEHUB("set compactSpectator on")
+        H.ok(visible(f.slim) and visible(b) and not b._enabled, "collapsed tracker keeps a small roll button")
+        H.eq(b:GetText(), "Roll")
+        SlashCmdList.FOREVERGAMEHUB("set compactSpectator off")
+
+        -- The roll button lives only in the popup: the hub window has none.
+        SlashCmdList.FOREVERGAMEHUB("")
+        ns.UI:ShowPane("DR")
+        for i = env.firstFrame, #frames do
+            local w = frames[i]
+            if w._type == "Button" and type(w._text) == "string" and w._text:upper():find("^ROLL") then
+                H.ok(inside(w, f), "roll button outside the popup: " .. w._text)
+            end
+        end
+
+        roll("Percy Fawcett", 1, 4000)
+        H.eq(host.status, "finished")
+        H.eq(Effects.banner.title:GetText(), "VICTORY!")
+        H.eq(Effects.banner.iconPath, Effects.VICTORY)
+        H.ok(not visible(b), "no roll button after the game")
+        H.ok(f.right.skull._shown and not f.left.skull._shown)
+
+        -- Guest view: Percy challenges Cyrian; it's Percy's turn first.
+        env.now = 520
+        msg("Percy", "INV", "g3", "Percy Fawcett", "Cyrian Hollowlight", 100, "i")
+        StaticPopupDialogs.FOREVERGAMEHUB_DEATHROLL_INVITE.OnAccept(nil, env.popups[#env.popups].data)
+        msg("Percy", "STA", "g3")
+        H.eq(ns.DeathRoll.sessions.g3.status, "active")
+        H.ok(visible(b) and not b._enabled, "guest waits for the host's roll")
+        H.ok(f.left.glow._shown and not f.right.glow._shown)
+        roll("Percy Fawcett", 60, 100)
+        H.ok(b._enabled and b:GetText() == "ROLL 1-60", "guest's turn")
+        H.ok(H.contains(portraits, "player"), "own portrait drawn")
+    end)
 end)

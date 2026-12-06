@@ -1,5 +1,4 @@
 local _, ns = ...
-local Util = ns.Util
 local DR = ns.DeathRoll
 
 local HISTORY_LINES = 8
@@ -56,11 +55,9 @@ function DR:CreatePanel(parent)
 
     local footer = UI.MakeText(p, "GameFontDisableSmall", 320)
     footer:SetPoint("BOTTOMLEFT")
-    footer:SetText("Results come only from Blizzard's /roll. No gold is handled.")
-    local roll = UI.MakeButton(p, "Roll", 110)
-    roll:SetPoint("BOTTOMLEFT", footer, "TOPLEFT", 0, 8)
+    footer:SetText("Roll from the game popup. Results come only from Blizzard's /roll. No gold is handled.")
     local cancel = UI.MakeButton(p, "Cancel", 80)
-    cancel:SetPoint("LEFT", roll, "RIGHT", 6, 0)
+    cancel:SetPoint("BOTTOMLEFT", footer, "TOPLEFT", 0, 8)
     local rematch = UI.MakeButton(p, "Rematch", 90)
     rematch:SetPoint("LEFT", cancel, "RIGHT", 6, 0)
 
@@ -70,7 +67,6 @@ function DR:CreatePanel(parent)
     end)
     challenge:SetScript("OnClick", function() report(DR:Challenge(opp:GetText(), lim:GetText(), false)) end)
     manual:SetScript("OnClick", function() report(DR:Challenge(opp:GetText(), lim:GetText(), true)) end)
-    roll:SetScript("OnClick", function() report(DR:Roll()) end)
     cancel:SetScript("OnClick", function() report(DR:Cancel()) end)
     rematch:SetScript("OnClick", function() report(DR:Rematch()) end)
 
@@ -87,9 +83,6 @@ function DR:CreatePanel(parent)
         history:SetText(table.concat(lines, "\n"))
 
         local mine = DR:MyGame()
-        local myTurn = mine and mine.status == "active" and Util.SameName(mine:CurrentRoller(), player)
-        roll:SetEnabled(myTurn and true or false)
-        roll:SetText(myTurn and string.format("Roll 1-%d", mine.max) or "Roll")
         cancel:SetEnabled(mine ~= nil)
         challenge:SetEnabled(mine == nil)
         manual:SetEnabled(mine == nil)
