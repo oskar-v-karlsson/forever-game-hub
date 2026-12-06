@@ -29,6 +29,10 @@ Party and raid members with the addon see:
 
 Each of these can be turned off (see Settings below).
 
+## Minimap button
+
+A dice button on the minimap ring opens and closes the hub, like `/fgh`. Drag it around the ring to move it; its position is saved account-wide. Its tooltip shows your current Death Roll game, if any: the opponent and whose turn it is. Hide it with `/fgh minimap off` or the Settings tab. The hub is also listed in the minimap's addon compartment menu, when the client has one; that entry stays even when the button is hidden.
+
 ## Commands
 
 | Command | What it does |
@@ -41,6 +45,7 @@ Each of these can be turned off (see Settings below).
 | `/fgh stats`, `/fgh lb` | Your stats and leaderboard |
 | `/fgh set <option> on\|off` | Change a setting |
 | `/fgh settings` | Show current settings |
+| `/fgh minimap on\|off` | Show or hide the minimap button |
 | `/fgh status` | Compatibility and messaging diagnostics |
 | `/fgh resetstats confirm` | Wipe this character's stats |
 | `/fgh help` | Show help |
@@ -55,6 +60,7 @@ Each of these can be turned off (see Settings below).
 | `spectate` | Show other players' games |
 | `hideInCombat` | Suppress effects and the tracker while you're in combat |
 | `compactSpectator` | One-line tracker |
+| `minimap` | Minimap button (on by default; same as `/fgh minimap on\|off`) |
 
 The same settings are in the hub's Settings tab.
 

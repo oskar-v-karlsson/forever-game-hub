@@ -10,6 +10,8 @@ Settings.defaults = {
     hideInCombat = true,
     spectate = true,
     compactSpectator = false,
+    minimap = true,
+    minimapAngle = 225, -- degrees around the minimap, counter-clockwise from east
     defaultLimit = 1000,
     inviteTimeout = 60,
     acceptTimeout = 20, -- seconds a guest waits for the host to confirm an acceptance
@@ -17,7 +19,7 @@ Settings.defaults = {
 }
 
 -- Boolean options exposed in the settings pane and via /fgh set.
-Settings.toggles = { "effects", "popups", "sounds", "hideInCombat", "spectate", "compactSpectator" }
+Settings.toggles = { "effects", "popups", "sounds", "hideInCombat", "spectate", "compactSpectator", "minimap" }
 
 Settings.labels = {
     effects = "Screen flashes and tension effects",
@@ -26,6 +28,7 @@ Settings.labels = {
     hideInCombat = "Mute and hide effects/tracker in combat",
     spectate = "Show the game tracker for group games",
     compactSpectator = "Compact game tracker",
+    minimap = "Show minimap button",
 }
 
 function Settings.Init(saved)
