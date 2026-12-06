@@ -370,9 +370,18 @@ function Spectator:UpdateRollButton(s, player, small)
     end
 end
 
+-- Reopens the popup after it was closed. Returns false when there is no game to show.
+function Spectator:ShowPopup()
+    self.dismissedId = nil
+    self:Update()
+    return self.frame ~= nil and self.frame:IsShown() and true or false
+end
+
 function Spectator:Update()
     local s = ns.DeathRoll:FocusSession()
-    local hidden = not s or not Settings.Get("spectate") or s.id == self.dismissedId
+    -- Your own game always has a popup (it holds the Roll button); `spectate` only covers games you watch.
+    local own = s and s:IsParticipant(ns.PlayerName())
+    local hidden = not s or (not own and not Settings.Get("spectate")) or s.id == self.dismissedId
         or (Settings.Get("hideInCombat") and ns.InCombat())
     if hidden then
         if self.frame then self.frame:Hide() end

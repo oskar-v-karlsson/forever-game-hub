@@ -29,8 +29,9 @@ Both players and party/raid spectators with the addon get a movable popup for th
 - **Roll history** is a chain like `1000 > 523 > 88 > 12 > 1`, coloured the same way. Long games keep the start and the latest rolls (`1000 > ... > 88 > 12 > 1`). A `*` marks an unverified roll.
 - **Roll button:** players get a big **ROLL 1-N** button. It glows and pulses on your turn and is dimmed otherwise. Spectators don't get one, and the hub window has none.
 - **Low rolls** (10 or less, or 5% of the range or less) flash the screen and shake the popup. The camera is never touched.
-- **The end:** the loser's portrait gets a skull, and a big banner shows **VICTORY!** for the winner, a skull for the loser, and "X wins / Y loses" for spectators.
+- **The end:** the loser's portrait gets a skull, and a big banner shows **VICTORY!** for the winner, **DEFEAT!** with a skull for the loser, and "X wins / Y loses" for spectators.
 - **Collapse:** the **-** button shrinks the popup to a slim one-line tracker showing the names, the current max, whose turn it is and the last roll, with a small Roll button for players. **+** expands it again. The choice is saved (`compactSpectator`).
+- **Closing and reopening:** the close button hides the popup for the current game. Bring it back with **Show game popup** in the hub's Death Roll tab or `/fgh show`. Your own game's popup ignores the `spectate` setting, so you always keep your Roll button.
 
 Every effect can be turned off (see Settings below).
 
@@ -43,6 +44,7 @@ A dice button on the minimap ring opens and closes the hub, like `/fgh`. Drag it
 | Command | What it does |
 | --- | --- |
 | `/fgh` (or `/gamehub`) | Open or close the hub window |
+| `/fgh show` | Reopen your game's popup after closing it (opens the hub when you have no game) |
 | `/fgh dr [name] [number]` | Challenge a player, or your target. The name can be two words (`/fgh dr Percy Fawcett 1000`); leave out the number to use your last starting number |
 | `/fgh manual [name] [number]` | Track a game against someone without the addon |
 | `/fgh accept`, `/fgh decline` | Answer a challenge |
@@ -64,7 +66,7 @@ A dice button on the minimap ring opens and closes the hub, like `/fgh`. Drag it
 | `shake` | Shake the game popup on low rolls |
 | `popups` | Banners |
 | `sounds` | Sounds |
-| `spectate` | Show the game popup (for your own games and other players') |
+| `spectate` | Show the game popup for other players' games (your own game always has one) |
 | `hideInCombat` | Suppress effects and the game popup while you're in combat |
 | `compactSpectator` | Collapse the game popup to a slim tracker (also the **-**/**+** button on the popup) |
 | `minimap` | Minimap button (on by default; same as `/fgh minimap on\|off`) |

@@ -28,7 +28,7 @@ Settings.labels = {
     popups = "Popup banners",
     sounds = "Sound effects",
     hideInCombat = "Mute and hide effects/tracker in combat",
-    spectate = "Show the game popup for group games",
+    spectate = "Show the game popup for games you watch",
     compactSpectator = "Collapse the game popup to a slim tracker",
     minimap = "Show minimap button",
 }

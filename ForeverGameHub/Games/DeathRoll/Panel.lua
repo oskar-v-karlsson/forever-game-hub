@@ -60,6 +60,12 @@ function DR:CreatePanel(parent)
     cancel:SetPoint("BOTTOMLEFT", footer, "TOPLEFT", 0, 8)
     local rematch = UI.MakeButton(p, "Rematch", 90)
     rematch:SetPoint("LEFT", cancel, "RIGHT", 6, 0)
+    local popup = UI.MakeButton(p, "Show game popup", 130)
+    popup:SetPoint("LEFT", rematch, "RIGHT", 6, 0)
+    popup:SetScript("OnClick", function()
+        if not (ns.Spectator and ns.Spectator:ShowPopup()) then ns.Print("The game popup can't be shown right now.") end
+    end)
+    p.popupButton = popup
 
     useTarget:SetScript("OnClick", function()
         local target = ns.TargetName()
@@ -87,6 +93,7 @@ function DR:CreatePanel(parent)
         challenge:SetEnabled(mine == nil)
         manual:SetEnabled(mine == nil)
         rematch:SetEnabled(mine == nil and DR:LastOwnSession() ~= nil)
+        popup:SetShown(mine ~= nil)
     end
     return p
 end

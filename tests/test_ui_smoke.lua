@@ -191,7 +191,7 @@ H.test("full addon loads and runs a game through real events with UI enabled", f
         SlashCmdList.FOREVERGAMEHUB("minimap off")
         H.ok(not mb:IsShown(), "minimap button hidden")
         SlashCmdList.FOREVERGAMEHUB("set spectate off")
-        H.ok(not ns.Spectator.frame:IsShown())
+        H.ok(ns.Spectator.frame:IsShown(), "spectate only covers watched games, not your own")
     end)
 end)
 
@@ -345,5 +345,66 @@ H.test("duel card: spectator, host, guest, collapsed and end states with long tw
         roll("Percy Fawcett", 60, 100)
         H.ok(b._enabled and b:GetText() == "ROLL 1-60", "guest's turn")
         H.ok(H.contains(portraits, "player"), "own portrait drawn")
+    end)
+end)
+
+H.test("own game popup ignores the spectate setting and can be reopened after closing", function()
+    withAddon(foreverGlobals(), function(ns, fire, env)
+        fire("ADDON_LOADED", "ForeverGameHub")
+        fire("PLAYER_LOGIN")
+        local P, Sp, Effects = ns.Protocol, ns.Spectator, ns.Effects
+        local function msg(sender, ...) fire("CHAT_MSG_ADDON", P.PREFIX, P.Encode("DR", ...), "PARTY", sender) end
+        local function roll(name, value, max) fire("CHAT_MSG_SYSTEM", string.format("%s rolls %d (1-%d)", name, value, max)) end
+        local slash = SlashCmdList.FOREVERGAMEHUB
+
+        slash("set spectate off")
+        msg("Percy", "INV", "w1", "Percy Fawcett", "Agatha Christiansen", 100, "i")
+        msg("Agatha", "ACC", "w1")
+        msg("Percy", "STA", "w1")
+        H.eq(ns.DeathRoll.sessions.w1.status, "active")
+        H.ok(not (Sp.frame and visible(Sp.frame)), "watched games stay hidden with spectate off")
+        roll("Percy Fawcett", 1, 100)
+
+        env.now = 600
+        H.ok(ns.DeathRoll:Challenge("Percy Fawcett", 500))
+        local game = ns.DeathRoll:MyGame()
+        msg("Percy", "ACC", game.id)
+        H.eq(game.status, "active")
+        local f = Sp.frame
+        H.ok(visible(f), "own game shows the popup with spectate off")
+        H.ok(visible(f.rollButton) and f.rollButton._enabled, "roll button available on your turn")
+
+        -- Close it, then reopen from the hub's Death Roll panel.
+        f.closeButton._scripts.OnClick(f.closeButton)
+        H.ok(not visible(f), "closed")
+        roll("Cyrian Hollowlight", 300, 500)
+        H.ok(not visible(f), "stays closed while the game goes on")
+        slash("")
+        ns.UI:ShowPane("DR")
+        local panel = ns.UI.panes.DR.frame
+        local reopen = panel.popupButton
+        H.ok(visible(reopen), "Show game popup button while you have a game")
+        reopen._scripts.OnClick(reopen)
+        H.ok(visible(f) and f.rollButton._shown, "reopened from the panel")
+
+        -- Close again, then reopen with /fgh show; the hub stays as it was.
+        f.closeButton._scripts.OnClick(f.closeButton)
+        H.ok(not visible(f))
+        local hubShown = ns.UI.frame:IsShown()
+        slash("show")
+        H.ok(visible(f), "reopened with /fgh show")
+        H.eq(ns.UI.frame:IsShown(), hubShown, "/fgh show doesn't toggle the hub during a game")
+
+        roll("Percy Fawcett", 120, 300)
+        roll("Cyrian Hollowlight", 1, 120)
+        H.eq(game.status, "finished")
+        H.eq(Effects.banner.title:GetText(), "DEFEAT!")
+        H.ok(Effects.banner.sub:GetText():find("Percy Fawcett wins", 1, true), Effects.banner.sub:GetText())
+        H.eq(Effects.banner.iconPath, Effects.SKULL)
+        panel:Refresh()
+        H.ok(not visible(reopen), "no reopen button without a game")
+        local before = ns.UI.frame:IsShown()
+        slash("show")
+        H.ok(ns.UI.frame:IsShown() ~= before, "/fgh show toggles the hub when you have no game")
     end)
 end)

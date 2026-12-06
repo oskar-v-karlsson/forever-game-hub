@@ -158,7 +158,7 @@ local function onDeathRoll(kind, s)
         elseif Util.SameName(s.loser, player) then
             Effects:Sound("lose")
             Effects:Flash(1, 0, 0)
-            Effects:Banner("You rolled a 1!", string.format("%s wins the Death Roll", winner), 1, 0.2, 0.2, Effects.SKULL)
+            Effects:Banner("DEFEAT!", string.format("You rolled a 1. %s wins the Death Roll", winner), 1, 0.2, 0.2, Effects.SKULL)
         else
             Effects:Sound("finale")
             Effects:Flash(1, 0.5, 0)

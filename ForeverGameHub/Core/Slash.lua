@@ -6,6 +6,7 @@ ns.Slash = Slash
 
 Slash.HELP = {
     "/fgh - open the game hub",
+    "/fgh show - reopen your game's popup (or open the hub when you have no game)",
     "/fgh dr [name] [number] - challenge a player (or your target) to a Death Roll, e.g. /fgh dr Percy Fawcett 1000",
     "/fgh manual [name] [number] - track a Death Roll vs. a player without the addon",
     "/fgh accept | decline - answer a challenge",
@@ -53,7 +54,9 @@ function Slash.Handle(input)
     local cmd = (words[1] or ""):lower()
     local DR = ns.DeathRoll
 
-    if cmd == "" or cmd == "show" then
+    if cmd == "show" and DR:MyGame() and ns.Spectator then
+        if not ns.Spectator:ShowPopup() then ns.Print("The game popup can't be shown right now.") end
+    elseif cmd == "" or cmd == "show" then
         if ns.UI and CreateFrame then ns.UI:Toggle() else printLines(Slash.HELP) end
     elseif cmd == "help" or cmd == "?" then
         printLines(Slash.HELP)
