@@ -2,7 +2,9 @@ local ADDON_NAME, ns = ...
 
 ns.name = ADDON_NAME
 ns.title = "Forever Game Hub"
-ns.version = "0.1.0"
+-- The release workflow writes the real version into the zipped .toc.
+local getMetadata = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+ns.version = getMetadata and getMetadata(ADDON_NAME, "Version") or "dev"
 
 local Util = {}
 ns.Util = Util

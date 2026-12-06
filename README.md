@@ -6,7 +6,7 @@ A party-games addon for **World of Warcraft: Forever**. The first game is **Deat
 
 ## Install
 
-Copy the `ForeverGameHub/` folder into your Forever client's `Interface/AddOns/` folder, then restart the game or `/reload`.
+Download the newest zip from [Releases](https://github.com/oskar-v-karlsson/forever-game-hub/releases/latest) (the asset `ForeverGameHub-v<version>.zip`). Unzip it into your Forever client's `Interface/AddOns/` folder: it holds the `ForeverGameHub/` folder at the top level. Then restart the game or `/reload`. From a checkout, copy the `ForeverGameHub/` folder there instead.
 
 The TOC targets Forever only, with `## Interface: 16001` and `## AllowLoadGameType: forever`.
 
@@ -116,6 +116,9 @@ Tests are plain Lua 5.1, the same version WoW uses, and need no game client. Run
 
 ```sh
 lua5.1 tests/run.lua
+# or, as CI does (pip install lupa, which bundles Lua 5.1): TOC checks + the tests
+make check
+make zip            # dist/ForeverGameHub-v<version>.zip
 ```
 
 The tests cover:
@@ -126,6 +129,15 @@ The tests cover:
 - slash commands
 - a multi-client simulation with spectators, lost messages and late joiners
 - a smoke test that loads the whole TOC against a mocked frame API
+
+## Releases
+
+Every push to `main` (a merged PR) makes a release automatically (`.github/workflows/release.yml`). The workflow runs `make check`, builds the zip and publishes it as a GitHub Release marked **Latest**. If the checks fail, no release is made.
+
+- **Version numbers:** each release bumps the patch: `v0.1.1`, `v0.1.2`, ... (`tools/release_version.py` takes the higher of the newest `vX.Y.Z` tag and the `.toc` `## Version`, plus one).
+- **The zip carries the real version.** Nothing is committed back to `main`, so the repo's `.toc` keeps its base version. The zipped `.toc` gets the release version, which the AddOns list and the addon's compatibility report show.
+- **Minor or major bump:** raise `## Version` in `ForeverGameHub/ForeverGameHub.toc` in a PR (e.g. `0.2.0`). When it is above the newest tag, the next release uses it as is.
+- Re-running the workflow for a commit that already has a release does nothing.
 
 ## Limitations
 
