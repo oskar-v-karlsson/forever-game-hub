@@ -121,6 +121,7 @@ def build_zip(dist=None, release=None):
                     z.writestr(arc, text)
                     continue
                 z.write(full, arc)
+        z.write(os.path.join(ROOT, "LICENSE"), f"{NAME}/LICENSE")
     return path
 
 
