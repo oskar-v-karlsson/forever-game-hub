@@ -171,3 +171,105 @@ H.test("debug names prints the raw client values quoted", function()
     H.ok(H.contains(ns.printed, "Names as the client reports them:"))
     H.ok(H.contains(ns.printed, "Group: not in a group"))
 end)
+
+-- Forever's real unit APIs (from in-game /fgh debug names): UnitName returns (firstName, surname),
+-- GetNormalizedRealmName returns "", and addon senders / roll text may use the full or the first name only.
+
+H.test("PlayerName uses the full name, never UnitName's surname as a realm", function()
+    local ns = H.NewClient("Cyrian Hollowlight", { forever = true })
+    local g = {
+        UnitName = function() return "Cyrian", "Hollowlight" end,
+        GetUnitName = function() return "Cyrian Hollowlight" end,
+        GetNormalizedRealmName = function() return "" end,
+    }
+    withGlobals(g, function()
+        H.eq(ns.PlayerRealm(), nil, "empty realm means no realm")
+        H.eq(ns.PlayerName(), "Cyrian Hollowlight")
+    end)
+    g.GetUnitName = nil
+    withGlobals(g, function()
+        H.eq(ns.PlayerName(), "Cyrian Hollowlight", "UnitName's returns joined with a space")
+    end)
+end)
+
+local function foreverGame(senderFormat, rollName)
+    local net = H.NewNetwork()
+    local cyrian = net:Add("Cyrian Hollowlight", nil, { forever = true, sender = senderFormat })
+    local percy = net:Add("Percy Fawcett", nil, { forever = true, sender = senderFormat })
+    local ada = net:Add("Ada Lovelace", nil, { forever = true, sender = senderFormat })
+    local all = { cyrian, percy, ada }
+    local function roll(c, value, max) net:Roll(rollName(c), value, max) end
+    local function agree(status, step, max)
+        for _, c in ipairs(all) do
+            local cs = c.DeathRoll.sessions[cyrian.DeathRoll:MyGame().id]
+            H.ok(cs, c.fullName .. " knows the game")
+            H.eq(cs.status, status, c.fullName .. " status")
+            H.eq(cs.step, step, c.fullName .. " step")
+            H.eq(cs.max, max, c.fullName .. " max")
+            if status == "active" then H.eq(cs:CurrentRoller(), cyrian.DeathRoll:MyGame():CurrentRoller(), c.fullName .. " turn") end
+        end
+    end
+
+    cyrian.target = percy
+    net:As(cyrian, cyrian.Slash.Handle, "dr 100")
+    local s = assert(cyrian.DeathRoll:MyGame(), "challenge created")
+    H.eq(s.host, "Cyrian Hollowlight")
+    H.eq(s.guest, "Percy Fawcett")
+    H.eq(s.channel or "PARTY", "PARTY")
+    net:Deliver()
+    H.ok(H.contains(percy.printed, "Cyrian Hollowlight challenges you"), "guest received the challenge")
+    H.eq(ada.DeathRoll.sessions[s.id].role, "spectator")
+
+    net:As(percy, percy.Slash.Handle, "accept")
+    net:Deliver()
+    agree("active", 0, 100)
+    roll(cyrian, 60, 100) net:Deliver()
+    agree("active", 1, 60)
+    roll(percy, 9, 60) net:Deliver()
+    agree("active", 2, 9)
+    roll(cyrian, 1, 9) net:Deliver()
+    for _, c in ipairs(all) do
+        local cs = c.DeathRoll.sessions[s.id]
+        H.eq(cs.status, "finished", c.fullName)
+        H.eq(cs.winner, "Percy Fawcett", c.fullName .. " winner")
+        H.eq(cs.loser, "Cyrian Hollowlight", c.fullName .. " loser")
+        H.ok(cs:IsVerified(), c.fullName .. " saw every roll")
+    end
+    H.eq(percy.stats.db.wins, 1)
+    H.eq(cyrian.stats.db.losses, 1)
+    H.eq(ada.stats.db.games, 0)
+    return net, all
+end
+
+local function full(c) return c.fullName end
+local function first(c) return c.forever[1] end
+
+H.test("Forever: targeted game with a spectator, full-name senders and rolls", function()
+    foreverGame("full", full)
+end)
+
+H.test("Forever: targeted game with a spectator, first-name-only senders and rolls", function()
+    local net, all = foreverGame("first", first)
+    net:As(all[3], all[3].Slash.Handle, "debug names")
+    H.ok(H.contains(all[3].printed, 'Last addon sender = "Cyrian" -> "Cyrian Hollowlight"'))
+    H.ok(H.contains(all[3].printed, 'Last roll message = "Cyrian rolls 1 (1-9)" -> "Cyrian Hollowlight"'))
+    H.ok(H.contains(all[3].printed, 'UnitName("player") = "Ada", "Lovelace"'))
+    H.ok(H.contains(all[3].printed, 'Addon player name = "Ada Lovelace"'))
+end)
+
+H.test("Forever: first-name senders with full-name roll text", function()
+    foreverGame("first", full)
+end)
+
+H.test("Forever: a first name shared by two group members stays as given", function()
+    local net = H.NewNetwork()
+    local a = net:Add("Percy Fawcett", nil, { forever = true })
+    net:Add("Percy Jackson", nil, { forever = true })
+    net:Add("Ada Lovelace", nil, { forever = true })
+    net:As(a, function()
+        H.eq(a.Comm.CanonicalName("percy"), "percy")
+        H.eq(a.Comm.CanonicalName("percy jackson"), "Percy Jackson")
+        H.eq(a.Comm.CanonicalName("ada"), "Ada Lovelace")
+        H.eq(a.Comm.CanonicalName("Nobody"), "Nobody")
+    end)
+end)

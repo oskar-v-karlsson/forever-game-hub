@@ -132,15 +132,41 @@ function ns.Print(msg)
     end
 end
 
+-- Strings only; secret or empty values become nil.
+function ns.Readable(v)
+    if type(v) ~= "string" or ns.IsSecret(v) or Util.Trim(v) == "" then return nil end
+    return v
+end
+
+-- nil when the client has no realm name (Forever returns "").
 function ns.PlayerRealm()
     if ns.realmOverride then return ns.realmOverride end
-    return GetNormalizedRealmName and GetNormalizedRealmName() or nil
+    local ok, realm = pcall(function() return GetNormalizedRealmName and GetNormalizedRealmName() end)
+    return ok and ns.Readable(realm) or nil
+end
+
+-- The unit's full character name. Forever's UnitName returns (firstName, surname), not (name, realm),
+-- so prefer GetUnitName(unit, true) and otherwise join UnitName's two returns with a space.
+function ns.UnitFullName(unit)
+    local ok, full = pcall(function() return GetUnitName and GetUnitName(unit, true) end)
+    full = ok and ns.Readable(full) or nil
+    if full then return full end
+    local ok2, first, last = pcall(function() if UnitName then return UnitName(unit) end end)
+    first = ok2 and ns.Readable(first) or nil
+    if not first then return nil end
+    last = ns.Readable(last)
+    return last and (first .. " " .. last) or first
+end
+
+-- UnitName's first return (the first name), or nil.
+function ns.UnitFirstName(unit)
+    local ok, first = pcall(function() return UnitName and UnitName(unit) end)
+    return ok and ns.Readable(first) or nil
 end
 
 function ns.PlayerName()
     if ns.playerOverride then return ns.playerOverride end
-    local name = UnitName and UnitName("player")
-    return Util.NormalizeName(name, ns.PlayerRealm())
+    return Util.NormalizeName(ns.UnitFullName("player"), ns.PlayerRealm())
 end
 
 function ns.TargetName()

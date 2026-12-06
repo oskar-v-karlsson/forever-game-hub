@@ -50,7 +50,9 @@ function Hub:HandleSystemMessage(msg)
     if not ns.rollParser then ns.rollParser = ns.RollParser.New(_G.RANDOM_ROLL_RESULT) end
     local name, value, lo, hi = ns.rollParser(msg)
     if not name then return end
-    name = Util.NormalizeName(name, ns.PlayerRealm())
+    ns.lastRollMessage = msg
+    name = Util.NormalizeName(ns.Comm.CanonicalName(name), ns.PlayerRealm())
+    ns.lastRollName = name
     if name then self:OnSystemRoll(name, value, lo, hi) end
 end
 
