@@ -19,7 +19,6 @@ local BUFFER_SECONDS = 60 -- how long an unclaimed /roll may wait for session me
 local BUFFER_MAX = 30
 local ACCEPT_RETRY = 5 -- resend an unconfirmed acceptance once after this many seconds
 local SPECTATOR_IDLE = 300 -- drop a spectated game with no activity for this long
-local REPORT_SLACK = 5 -- a roll report's own /roll is seen at most this long before the report
 DR.BUFFER_SECONDS, DR.SPECTATOR_IDLE = BUFFER_SECONDS, SPECTATOR_IDLE
 
 local function me() return ns.PlayerName() end
@@ -315,10 +314,12 @@ function DR:PruneBuffer(now)
     end
 end
 
--- Removes and returns the oldest locally seen roll by `name` over 1-max made at or after `since`.
-function DR:TakeBuffered(name, max, since)
+-- Removes and returns the oldest locally seen roll by `name` over 1-max made at or after `since`
+-- (and, when given, with exactly `value`).
+function DR:TakeBuffered(name, max, since, value)
     for i, r in ipairs(self.buffer) do
-        if Util.SameName(r.name, name) and r.lo == 1 and r.hi == max and r.at >= (since or 0) then
+        if Util.SameName(r.name, name) and r.lo == 1 and r.hi == max and r.at >= (since or 0)
+            and (value == nil or r.value == value) then
             table.remove(self.buffer, i)
             return r.value
         end
@@ -410,12 +411,30 @@ end
 -- Only /rolls seen at or after `since` can count. Every client cuts off where it learns the host started the game:
 -- the host when it sends START, the others when START arrives (it is sent before any in-game roll), so rolls made
 -- before the game started are ignored everywhere and all clients agree on the step and turn.
-function DR:Start(s, now, since)
+function DR:Start(s, now, since, noReconcile)
     if not s:Accept(now) then return false end
     s.bufferSince = since or now
     self:Emit("accepted", s)
-    self:Reconcile(s)
+    if not noReconcile then self:Reconcile(s) end
     return true
+end
+
+-- A roll report that starts or bootstraps our view of a game (missed START or INV). We can't tell which buffered
+-- rolls belong to the game, so only the reported roll itself may come from the buffer, recognised by its exact
+-- value; afterwards every older buffered roll is ignored so all clients agree on the step and turn.
+function DR:PlaceBootstrapReport(s, step, roller, value, max, now)
+    local step_, value_, max_ = Util.ToInt(step, 1), Util.ToInt(value, 1), Util.ToInt(max, 1)
+    local seen = value_ and max_ and self:TakeBuffered(roller, max_, nil, value_)
+    if step_ == s.step + 1 and s.status == "active" and Util.SameName(s:CurrentRoller(), roller) and max_ == s.max then
+        if seen and s:ApplyRoll(roller, seen, 1, max_, "system", now) == "applied" then
+            self:AfterRoll(s)
+        elseif s:ReportPeerRoll(step, roller, value, max, now) == "pending" then
+            ns.Fire("DEATHROLL", "updated", s)
+        end
+    elseif s:Resync(step, roller, seen or value, max, now, seen and "system") == "resynced" then
+        self:AfterRoll(s)
+    end
+    s.bufferSince = now
 end
 
 function DR:OnRollReport(a, sender, channel, now, player)
@@ -440,20 +459,21 @@ function DR:OnRollReport(a, sender, channel, now, player)
             status = "active", role = "spectator",
         })
         if not s then return end
-        s.bufferSince = now - REPORT_SLACK -- older rolls may predate the game
         self:Store(s)
+        return self:PlaceBootstrapReport(s, step, roller, value, max, now)
     elseif not (Util.SameName(s.host, host) and Util.SameName(s.guest, guest)) then
         return
     end
     if s.status == "invited" then
         if Util.SameName(s.guest, player) then return end -- we never accepted
-        -- Missed START: only the reported roll itself, seen just before this report, may come from the buffer.
-        s:Accept(now)
-        s.bufferSince = now - REPORT_SLACK
+        -- Missed START.
+        if not s:Accept(now) then return end
+        return self:PlaceBootstrapReport(s, step, roller, value, max, now)
     elseif s.status == "accepting" then
         if not Util.SameName(sender, s.host) then return end
-        -- The host's first roll doubles as the start confirmation; the host only rolls after our acceptance.
-        self:Start(s, now, s.acceptAt)
+        -- The host's first roll doubles as the start confirmation.
+        if not self:Start(s, now, now, true) then return end
+        return self:PlaceBootstrapReport(s, step, roller, value, max, now)
     end
 
     local step_, max_ = Util.ToInt(step, 1), Util.ToInt(max, 1)

@@ -278,7 +278,7 @@ H.test("an acceptance arriving after the invite expired closes the guest's game"
     H.ok(H.contains(bob.printed, "had already expired"))
 end)
 
-H.test("a roll seen before the start confirmation is kept and beats the reported value", function()
+H.test("a report that starts the game ignores an earlier roll with a different value", function()
     local net, alice, bob = party("Alice", "Bob")
     local s = assert(alice.DeathRoll:Challenge("Bob", 100))
     net:Deliver()
@@ -293,8 +293,24 @@ H.test("a roll seen before the start confirmation is kept and beats the reported
     net.outbox = {}
     rol(bob, "Alice", "PARTY", s.id, "Alice-Realm", "Bob-Realm", 100, 1, "Alice-Realm", 7, 100, "i")
     H.eq(bs.status, "active")
+    net:Tick(10)
     H.eq(bs.step, 1)
-    H.eq(bs.max, 42, "the locally seen /roll wins")
+    H.eq(bs.max, 7, "the 42 can't be told apart from a stray roll made before the game started")
+    H.ok(not bs:IsVerified())
+end)
+
+H.test("a report that starts the game uses an earlier roll with the same value as seen", function()
+    local net, alice, bob = party("Alice", "Bob")
+    local s = assert(alice.DeathRoll:Challenge("Bob", 100))
+    net:Deliver()
+    bob.DeathRoll:Accept()
+    net:Deliver(function(m) return m.payload:find("STA", 1, true) ~= nil end)
+    local bs = bob.DeathRoll.sessions[s.id]
+    net:Roll("Alice", 42, 100)
+    net.outbox = {}
+    rol(bob, "Alice", "PARTY", s.id, "Alice-Realm", "Bob-Realm", 100, 1, "Alice-Realm", 42, 100, "i")
+    H.eq(bs.step, 1)
+    H.eq(bs.max, 42)
     H.ok(bs:IsVerified())
 end)
 
@@ -431,6 +447,8 @@ local function agree(clients, id, step, max, label)
     end
 end
 
+local playToTheEnd
+
 local function playAfterEarlyRoll(rollBeforeHostHearsAccept)
     local net, alice, bob, cara = party("Alice", "Bob", "Cara")
     local all = { alice, bob, cara }
@@ -452,6 +470,13 @@ local function playAfterEarlyRoll(rollBeforeHostHearsAccept)
 
     net:Roll("Alice", 400, 1000)
     net:Deliver()
+    playToTheEnd(net, all, s.id)
+end
+
+-- From turn 1 (Alice rolled 400 of 1000) to Bob's losing roll, checking that every client agrees throughout.
+function playToTheEnd(net, all, id)
+    local alice = all[1]
+    local s = { id = id }
     agree(all, s.id, 1, 400, "turn 1")
     net:Roll("Bob", 150, 400)
     net:Deliver()
@@ -482,4 +507,51 @@ end)
 
 H.test("a host roll before the host hears the acceptance doesn't count on any client", function()
     playAfterEarlyRoll(true)
+end)
+
+-- START is lost and the host's stray /roll happened after the guest accepted: the first ROL starts the game for the
+-- guest and the spectator, and only the reported roll itself may come from their buffers.
+local function playAfterLostStart(lateSpectator)
+    local net, alice, bob, cara = party("Alice", "Bob", "Cara")
+    local all = { alice, bob, cara }
+    local s = assert(alice.DeathRoll:Challenge("Bob", 1000))
+    net:Deliver(function(_, c) return lateSpectator and c == cara end)
+    bob.DeathRoll:Accept()
+    net:Tick(1)
+    net:Roll("Alice", 700, 1000) -- stray: ACCEPT hasn't reached Alice yet
+    net:Tick(1)
+    net:Deliver(function(m, c)
+        return m.payload:find("STA", 1, true) ~= nil or (lateSpectator and c == cara)
+    end)
+    H.eq(bob.DeathRoll.sessions[s.id].status, "accepting", "Bob is still waiting for START")
+    if lateSpectator then
+        H.eq(cara.DeathRoll.sessions[s.id], nil, "Cara has never heard of the game")
+    end
+    net:Roll("Alice", 400, 1000)
+    net:Deliver()
+    playToTheEnd(net, all, s.id)
+end
+
+H.test("a lost START with a stray host roll: guest and invited spectator start from the first report", function()
+    playAfterLostStart(false)
+end)
+
+H.test("a lost START with a stray host roll: a late spectator without the invite agrees", function()
+    playAfterLostStart(true)
+end)
+
+H.test("a bootstrap report whose roll wasn't seen locally is applied from the report", function()
+    local net, alice, bob, cara = party("Alice", "Bob", "Cara")
+    local all = { alice, bob, cara }
+    local s = assert(alice.DeathRoll:Challenge("Bob", 1000))
+    net:Deliver()
+    bob.DeathRoll:Accept()
+    net:Tick(1)
+    net:Roll("Alice", 700, 1000)
+    net:Tick(1)
+    net:Deliver(function(m) return m.payload:find("STA", 1, true) ~= nil end)
+    net:Roll("Alice", 400, 1000, { alice }) -- only Alice's client sees her roll
+    net:Deliver()
+    net:Tick(10)
+    playToTheEnd(net, all, s.id)
 end)
