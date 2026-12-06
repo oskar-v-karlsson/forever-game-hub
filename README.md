@@ -46,7 +46,7 @@ Every effect can be turned off (see Settings below).
   - Only the chain's final game counts: earlier debts in the chain are replaced, not added up.
   - An offer that isn't answered within 60 seconds counts as a decline.
   - If an accepted linked game is declined, cancelled (even mid-game) or never starts, the earlier result stands.
-- **The ledger** (the hub's **Wagers** tab, or `/fgh wagers`) lists open debts and a settled history. It is stored per character. Each side records its own entry once the chain is settled, meaning the result is confirmed and double or nothing was declined, timed out or not offered in time. Unverified results are marked. Mark a debt paid with **Paid** or `/fgh paid <n>`.
+- **The ledger** (the hub's **Wagers** tab, or `/fgh wagers`) lists open debts and a settled history. It is stored per character. Each side records its own entry once the chain is settled, meaning the result is confirmed and double or nothing was declined, timed out or not offered in time. Logging out or `/reload` settles open wagers right away with the current result, since games aren't saved; an accepted double or nothing that finishes afterwards still replaces it. Unverified results are marked. Mark a debt paid with **Paid** or `/fgh paid <n>`.
 - **Pay now** (on the loser's end card, in the Wagers tab, or `/fgh pay`) opens a trade window with the winner when they are in your group and nearby. Enter the gold yourself; the addon prints the amount but never sets it. If trading isn't possible, it tells you to use the mail.
 
 ## Minimap button
@@ -133,6 +133,7 @@ local MyGame = { id = "TRIV", name = "Trivia", description = "..." } -- id: 1-6 
 function MyGame:OnMessage(msg, sender, channel) end -- msg = { game, type, args = {...} }
 function MyGame:OnSystemRoll(name, value, min, max) end -- optional
 function MyGame:OnTick(now) end -- optional, ~2x per second
+function MyGame:OnShutdown(now) end -- optional, on logout or /reload
 function MyGame:CreatePanel(parent) end -- optional hub pane; return a frame with :Refresh()
 
 ns.Hub:RegisterGame(MyGame)

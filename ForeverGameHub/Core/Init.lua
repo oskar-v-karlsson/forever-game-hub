@@ -10,6 +10,9 @@ frame:RegisterEvent("CHAT_MSG_SYSTEM")
 frame:RegisterEvent("PLAYER_REGEN_DISABLED")
 frame:RegisterEvent("PLAYER_REGEN_ENABLED")
 frame:RegisterEvent("GROUP_ROSTER_UPDATE")
+-- Fires on logout and /reload, before SavedVariables are written. PLAYER_LEAVING_WORLD isn't used: it also fires on
+-- every loading screen, which would settle wagers while a double or nothing could still be offered.
+frame:RegisterEvent("PLAYER_LOGOUT")
 
 local function onLogin()
     local compat = ns.Compat:Check()
@@ -43,5 +46,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
         ns.Fire("COMBAT", false)
     elseif event == "GROUP_ROSTER_UPDATE" then
         ns.Fire("GROUP_CHANGED")
+    elseif event == "PLAYER_LOGOUT" then
+        ns.Hub:Shutdown(ns.Now())
     end
 end)

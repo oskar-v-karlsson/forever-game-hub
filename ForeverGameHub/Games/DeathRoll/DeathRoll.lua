@@ -467,19 +467,28 @@ end
 -- Records the chain's result once nothing can change it any more: the result is confirmed and double or nothing
 -- was declined, timed out, never offered in time, or accepted but never became a game. Both players record
 -- independently from their own view.
-function DR:SettleIfDue(s, now)
+-- `final` (logout or /reload: sessions live only in memory) records the current best result instead of waiting:
+-- a provisional result is recorded as unverified, and an open or accepted offer whose linked game hasn't finished
+-- records this game. A linked game recorded later still replaces it (the ledger keeps the highest chain step).
+function DR:SettleIfDue(s, now, final)
     if s.settled or s.status ~= "finished" or (s.wager or 0) <= 0 or not ns.ledger then return end
     local player = me()
-    if not s:IsParticipant(player) or s:IsProvisional(now) then return end
+    local provisional = s:IsProvisional(now)
+    if not s:IsParticipant(player) or (provisional and not final) then return end
     local debtor, creditor, amount = DR.WagerOutcome(s)
     if not amount then return end
     local state = s.don and s.don.state
-    if state == "offered" or state == "accepted" then return end
-    if not state and amount > 0 and not s.manual and now - (s.finishedAt or now) < DOUBLE_WINDOW then return end
+    if final then
+        local link = state == "accepted" and self.sessions[s.don.newId]
+        if link and link.status == "finished" then return end -- the linked game settles the chain
+    else
+        if state == "offered" or state == "accepted" then return end
+        if not state and amount > 0 and not s.manual and now - (s.finishedAt or now) < DOUBLE_WINDOW then return end
+    end
     s.settled = true
     local entry = {
         chain = s.chain or s.id, step = s.chainStep or 1, game = s.id, amount = amount,
-        at = ns.ServerTime(), verified = s:IsVerified(),
+        at = ns.ServerTime(), verified = s:IsVerified() and not provisional,
     }
     if amount == 0 then
         entry.dir, entry.opponent = "none", s:Opponent(player)
@@ -513,6 +522,11 @@ function DR:WagerTick(s, now)
         end
     end
     self:SettleIfDue(s, now)
+end
+
+-- Logout or /reload: settle every unsettled wager of ours with its current best result.
+function DR:OnShutdown(now)
+    for _, s in pairs(self.sessions) do self:SettleIfDue(s, now, true) end
 end
 
 -- Who the local player owes right now (the last game's winner, even before the wager settles), else the ledger.
@@ -793,10 +807,13 @@ function DR:OnMessage(msg, sender, channel)
         local manual = mode == "m"
         local isGuest = Util.SameName(guest, player)
         if not isGuest and not canSpectate(host, guest, channel) then return end
+        -- Chain fields are trusted only for a linked double-or-nothing game we know about (checked below); a spectator
+        -- that missed the offer keeps them for display only, since spectators record nothing.
         local s = Session.New({
             id = id, host = host, guest = guest, limit = limit, now = now, manual = manual,
             status = manual and "active" or "invited", role = isGuest and "guest" or "spectator",
-            wager = wager, chain = a[7], debtor = debtor, chainStep = a[9],
+            wager = wager, chain = not isGuest and a[7] or nil, debtor = not isGuest and debtor or nil,
+            chainStep = not isGuest and a[9] or nil,
         })
         if not s then return end
         if isGuest and self:MyGame() then
@@ -811,6 +828,7 @@ function DR:OnMessage(msg, sender, channel)
             and wager == origin.don.stake and s.limit == origin.limit
             and (origin.don.state == "offered" or origin.don.state == "accepted")
         if linked then
+            s.chain, s.debtor, s.chainStep = origin.chain or origin.id, origin.loser, (origin.chainStep or 1) + 1
             origin.don.state = "accepted"
             s.baseWager = origin.baseWager or origin.wager
             self:Store(s)

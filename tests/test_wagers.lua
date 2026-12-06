@@ -277,3 +277,96 @@ H.test("pay now opens a trade with the winner and never touches gold", function(
     _G.InitiateTrade, _G.SetTradeMoney = savedTrade, savedMoney
     if not ok then error(err, 0) end
 end)
+
+H.test("chain fields in a fresh invite are ignored: only a known double or nothing links games", function()
+    local net, alice, bob, cara = party("Alice", "Bob", "Cara")
+    local P = bob.Protocol
+    -- Alice claims Bob is already a debtor in chain "zz", so a Bob win would cancel the debt instead of paying him.
+    local inv = assert(P.Encode("DR", "INV", "f1", "Alice-Realm", "Bob-Realm", 100, "i", 50, "zz", "Bob-Realm", 5))
+    bob.Comm:OnAddonMessage(P.PREFIX, inv, "PARTY", "Alice-Realm")
+    cara.Comm:OnAddonMessage(P.PREFIX, inv, "PARTY", "Alice-Realm")
+    local s = bob.DeathRoll.sessions.f1
+    H.eq(s.wager, 50)
+    H.eq(s.chain, "f1")
+    H.eq(s.debtor, nil)
+    H.eq(s.chainStep, 1)
+    H.eq(cara.DeathRoll.sessions.f1.debtor, "Bob-Realm", "spectators keep it for display only")
+    net:As(bob, bob.DeathRoll.Accept, bob.DeathRoll, "f1")
+    net.outbox = {}
+    bob.Comm:OnAddonMessage(P.PREFIX, assert(P.Encode("DR", "STA", "f1")), "PARTY", "Alice-Realm")
+    H.eq(s.status, "active")
+    net:Roll("Alice", 1, 100, { bob })
+    H.eq(s.winner, "Bob-Realm")
+    net:Tick(bob.DeathRoll.DOUBLE_WINDOW)
+    local e = bob.ledger:Open()[1]
+    H.ok(e, "Bob is owed the wager")
+    H.eq(e.dir, "owed")
+    H.eq(e.amount, 50)
+    H.eq(e.chain, "f1")
+    H.eq(e.step, 1)
+    H.eq(#cara.ledger.db.entries, 0, "spectators record nothing")
+end)
+
+local function logout(c) c.Hub:Shutdown(c.Now()) end
+
+H.test("logout or /reload settles open wagers with the current best result", function()
+    -- Inside the double-or-nothing window, nothing offered.
+    local net, alice, bob = lostWager(50)
+    net:Tick(1)
+    H.eq(#bob.ledger.db.entries, 0)
+    net:As(bob, logout, bob)
+    net:As(alice, logout, alice)
+    H.eq(bob.ledger:Open()[1].dir, "owe")
+    H.eq(bob.ledger:Open()[1].amount, 50)
+    H.eq(bob.ledger:Open()[1].verified, true)
+    H.eq(alice.ledger:Open()[1].dir, "owed")
+
+    -- An open offer: the earlier game stands.
+    net, alice, bob = lostWager(50)
+    assert(bob.DeathRoll:OfferDouble())
+    net:Deliver()
+    net:As(bob, logout, bob)
+    net:As(alice, logout, alice)
+    H.eq(bob.ledger:Open()[1].amount, 50)
+    H.eq(alice.ledger:Open()[1].amount, 50)
+
+    -- Accepted, linked game still running: the earlier game stands until the linked game finishes and replaces it.
+    local s
+    net, alice, bob, _, s = lostWager(50)
+    local linkId = doubleAccepted(net, alice, bob)
+    net:As(alice, logout, alice)
+    H.eq(alice.ledger:Open()[1].amount, 50)
+    H.eq(alice.ledger:Open()[1].step, 1)
+    rolls(net, { { "Alice", 1, 100 } })
+    net:Tick(1)
+    H.eq(#alice.ledger:Open(), 0, "the linked game's cancelled debt replaces it")
+    H.eq(alice.ledger.db.entries[1].chain, s.id)
+    H.eq(alice.ledger.db.entries[1].step, 2)
+    H.eq(alice.DeathRoll.sessions[linkId].status, "finished")
+    -- Settling twice records nothing new.
+    net:As(alice, logout, alice)
+    H.eq(#alice.ledger.db.entries, 1)
+end)
+
+H.test("logout records a provisional result as unverified", function()
+    local net, alice, bob, cara = party("Alice", "Bob", "Cara")
+    local s = assert(alice.DeathRoll:Challenge("Bob", 100, false, 50))
+    net:Deliver()
+    bob.DeathRoll:Accept()
+    net:Deliver()
+    rolls(net, { { "Alice", 40, 100 } })
+    -- Alice's client misses Bob's losing /roll and only hears his report.
+    net:Roll("Bob", 1, 40, { bob, cara })
+    net:Deliver()
+    net:Tick(alice.Settings.Get("peerGrace"))
+    local as = alice.DeathRoll.sessions[s.id]
+    H.eq(as.status, "finished")
+    H.ok(as:IsProvisional(alice.Now()))
+    net:Tick(1)
+    H.eq(#alice.ledger.db.entries, 0, "not settled while provisional")
+    net:As(alice, logout, alice)
+    local e = alice.ledger:Open()[1]
+    H.eq(e.dir, "owed")
+    H.eq(e.amount, 50)
+    H.eq(e.verified, false)
+end)

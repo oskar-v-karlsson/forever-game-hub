@@ -13,6 +13,7 @@ ns.Hub = Hub
     :OnMessage(msg, sender, channel)   decoded addon message for this game
     :OnSystemRoll(name, value, min, max)  a Blizzard /roll result seen by this client
     :OnTick(now)                        called about twice a second
+    :OnShutdown(now)                    logout or /reload (in-memory state is about to be lost)
     :CreatePanel(parent) -> frame       hub pane; frame:Refresh() is called when shown
 ]]
 function Hub:RegisterGame(def)
@@ -59,6 +60,12 @@ end
 function Hub:Tick(now)
     for _, def in ipairs(self.order) do
         if def.OnTick then def:OnTick(now) end
+    end
+end
+
+function Hub:Shutdown(now)
+    for _, def in ipairs(self.order) do
+        if def.OnShutdown then def:OnShutdown(now) end
     end
 end
 
