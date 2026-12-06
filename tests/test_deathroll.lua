@@ -461,11 +461,18 @@ local function playAfterEarlyRoll(rollBeforeHostHearsAccept)
     agree(all, s.id, 3, 30, "turn 3")
     net:Roll("Bob", 1, 30)
     net:Deliver()
+    local hostFinal = alice.DeathRoll.sessions[s.id]
     for _, c in ipairs(all) do
         local cs = c.DeathRoll.sessions[s.id]
         H.eq(cs.status, "finished", c.PlayerName() .. " finished")
+        H.eq(cs.step, 4, c.PlayerName() .. " final step")
+        H.eq(cs.max, 30, c.PlayerName() .. " final max (the range of the losing roll)")
         H.eq(cs.winner, "Alice-Realm", c.PlayerName() .. " winner")
+        H.eq(cs.loser, "Bob-Realm", c.PlayerName() .. " loser")
         H.eq(#cs.rolls, 4, c.PlayerName() .. " ignored the early roll")
+        for _, field in ipairs({ "status", "step", "max", "winner", "loser" }) do
+            H.eq(cs[field], hostFinal[field], c.PlayerName() .. " agrees with the host on final " .. field)
+        end
     end
 end
 
