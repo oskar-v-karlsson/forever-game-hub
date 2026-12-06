@@ -158,6 +158,35 @@ function Comm.FindGroupMember(name)
     end
 end
 
+-- Incoming names (addon senders, /roll text) may be the full "First Last" or only "First". Returns the full
+-- name of the group member (or you, or your target) it matches: the full name case-insensitively, or the first
+-- name when exactly one candidate has it. Otherwise the name is kept as given.
+function Comm.CanonicalName(name)
+    name = ns.Readable(name)
+    if not name then return name end
+    local units = Comm.GroupUnits()
+    units[#units + 1] = "player"
+    units[#units + 1] = "target"
+    local short, realm = name:match("^([^%-]+)%-(.+)$")
+    short = Util.Trim(short or name)
+    local seen, firstMatch, firstCount = {}, nil, 0
+    for _, unit in ipairs(units) do
+        local full = ns.UnitFullName(unit)
+        if full and not seen[full:lower()] then
+            seen[full:lower()] = true
+            if Util.SameName(full, name) then return full end
+            local first = ns.UnitFirstName(unit)
+            local fullRealm = full:match("%-(.+)$") or ns.PlayerRealm()
+            local realmOk = not realm or (fullRealm and Util.SameRealm(realm, fullRealm))
+            if first and realmOk and not short:find(" ", 1, true) and first:lower() == short:lower() then
+                firstMatch, firstCount = full, firstCount + 1
+            end
+        end
+    end
+    if firstCount == 1 then return firstMatch end
+    return name
+end
+
 function Comm.InMyGroup(name)
     if type(name) ~= "string" then return false end
     local function check(n)
@@ -179,7 +208,7 @@ end
 function Comm:SendTo(gameId, msgType, otherPlayer, ...)
     local channel = self.InMyGroup(otherPlayer) and self.GroupChannel()
     if channel then return self:Send(gameId, msgType, channel, nil, ...) end
-    return self:Send(gameId, msgType, "WHISPER", otherPlayer, ...)
+    return self:Send(gameId, msgType, "WHISPER", Comm.CanonicalName(otherPlayer), ...)
 end
 
 function Comm:OnAddonMessage(prefix, text, channel, sender)
@@ -188,7 +217,9 @@ function Comm:OnAddonMessage(prefix, text, channel, sender)
         self.counters.malformed = self.counters.malformed + 1
         return
     end
-    local from = Util.NormalizeName(sender, ns.PlayerRealm())
+    self.lastSender = sender
+    local from = Util.NormalizeName(Comm.CanonicalName(sender), ns.PlayerRealm())
+    self.lastSenderResolved = from
     if not from then
         self.counters.malformed = self.counters.malformed + 1
         return

@@ -62,6 +62,9 @@ function Compat:NameLines()
         "GetNormalizedRealmName() = " .. quoted(call(_G.GetNormalizedRealmName)),
         'GetUnitName("target", true) = ' .. quoted(call(_G.GetUnitName, "target", true)),
         "Addon player name = " .. quoted(ns.PlayerName()),
+        string.format("Last addon sender = %s -> %s", quoted(ns.Comm and ns.Comm.lastSender),
+            quoted(ns.Comm and ns.Comm.lastSenderResolved)),
+        string.format("Last roll message = %s -> %s", quoted(ns.lastRollMessage), quoted(ns.lastRollName)),
     }
     local units = ns.Comm and ns.Comm.GroupUnits() or {}
     if #units == 0 then lines[#lines + 1] = "Group: not in a group" end

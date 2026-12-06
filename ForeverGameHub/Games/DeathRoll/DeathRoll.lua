@@ -413,7 +413,7 @@ end
 
 ns.On("GROUP_CHANGED", function() DR:PruneSpectated(ns.Now()) end)
 
-local function name(v) return Util.NormalizeName(v, ns.PlayerRealm()) end
+local function name(v) return Util.NormalizeName(ns.Comm.CanonicalName(v), ns.PlayerRealm()) end
 
 -- Spectator-only sessions are only created from group traffic about two members of our group.
 local function canSpectate(host, guest, channel)

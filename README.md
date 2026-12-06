@@ -47,7 +47,7 @@ A dice button on the minimap ring opens and closes the hub, like `/fgh`. Drag it
 | `/fgh settings` | Show current settings |
 | `/fgh minimap on\|off` | Show or hide the minimap button |
 | `/fgh status` | Compatibility, messaging and name diagnostics |
-| `/fgh debug names` | Print the raw player, realm, target and group names as the client reports them |
+| `/fgh debug names` | Print the raw player, realm, target and group names as the client reports them, plus the last addon sender and `/roll` message and the names they resolved to |
 | `/fgh resetstats confirm` | Wipe this character's stats |
 | `/fgh help` | Show help |
 
