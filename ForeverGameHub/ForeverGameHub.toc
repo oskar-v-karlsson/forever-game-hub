@@ -21,6 +21,7 @@ Games\DeathRoll\DeathRoll.lua
 UI\Effects.lua
 UI\HubFrame.lua
 UI\Spectator.lua
+UI\MinimapButton.lua
 Games\DeathRoll\Panel.lua
 Core\Slash.lua
 Core\Init.lua

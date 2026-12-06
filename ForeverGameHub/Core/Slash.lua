@@ -14,6 +14,7 @@ Slash.HELP = {
     "/fgh stats | lb - your stats and leaderboard",
     "/fgh set <option> on|off - options: " .. table.concat(Settings.toggles, ", "),
     "/fgh settings - show current options",
+    "/fgh minimap on|off - show or hide the minimap button",
     "/fgh status - compatibility and messaging diagnostics",
     "/fgh resetstats confirm - wipe this character's stats",
     "Roll results always come from Blizzard's /roll. No gold is handled.",
@@ -66,6 +67,14 @@ function Slash.Handle(input)
         else
             Settings.Set(key, value)
             ns.Print(string.format("%s: %s", Settings.labels[key], value and "on" or "off"))
+        end
+    elseif cmd == "minimap" then
+        local value = BOOL[(words[2] or ""):lower()]
+        if value == nil then
+            ns.Print(string.format("Usage: /fgh minimap on|off (now %s)", Settings.Get("minimap") and "on" or "off"))
+        else
+            Settings.Set("minimap", value)
+            ns.Print(string.format("%s: %s", Settings.labels.minimap, value and "on" or "off"))
         end
     elseif cmd == "settings" or cmd == "options" then
         for _, key in ipairs(Settings.toggles) do

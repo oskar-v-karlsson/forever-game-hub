@@ -18,6 +18,7 @@ local function onLogin()
     if C_Timer and C_Timer.NewTicker then
         C_Timer.NewTicker(TICK_INTERVAL, function() ns.Hub:Tick(ns.Now()) end)
     end
+    if ns.MinimapButton then ns.MinimapButton:Init() end
     for _, w in ipairs(compat.warnings) do ns.Print("|cffff6060" .. w .. "|r") end
     if not ns.db.welcomed then
         ns.db.welcomed = true

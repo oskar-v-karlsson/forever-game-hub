@@ -51,7 +51,7 @@ newWidget = function(name)
 end
 
 H.test("full addon loads and runs a game through real events with UI enabled", function()
-    local popups, sounds, printed = {}, {}, {}
+    local popups, sounds, printed, compartment = {}, {}, {}, {}
     local inCombat = false
     local globals = {
         CreateFrame = function(_, name) local w = newWidget(name); w._shown = true; return w end,
@@ -63,6 +63,9 @@ H.test("full addon loads and runs a game through real events with UI enabled", f
         SOUNDKIT = { READY_CHECK = 8960, IG_QUEST_LOG_OPEN = 844, RAID_WARNING = 8959, IG_QUEST_LIST_COMPLETE = 878 },
         PlaySound = function(id) sounds[#sounds + 1] = id end,
         GameTooltip = newWidget("GameTooltip"),
+        Minimap = newWidget("Minimap"),
+        GetCursorPosition = function() return 0, 0 end,
+        AddonCompartmentFrame = { RegisterAddon = function(_, data) compartment[#compartment + 1] = data end },
         SlashCmdList = {},
         C_Timer = { After = function() end, NewTicker = function() return {} end },
         GetTime = function() return 500 end,
@@ -95,6 +98,18 @@ H.test("full addon loads and runs a game through real events with UI enabled", f
         fire("PLAYER_LOGIN")
         H.ok(ns.Comm.available)
         H.ok(H.contains(printed, "not WoW Forever"), "compat warning shown without GetBuildInfo")
+
+        -- Minimap button and compartment entry; the button opens and closes the real hub window.
+        local mb = ns.MinimapButton.button
+        H.ok(mb and mb:IsShown(), "minimap button shown after login")
+        H.eq(#compartment, 1, "registered in the addon compartment")
+        mb._scripts.OnEnter(mb)
+        mb._scripts.OnClick(mb, "LeftButton")
+        H.ok(ns.UI.frame:IsShown(), "minimap click opens the hub")
+        compartment[1].func()
+        H.ok(not ns.UI.frame:IsShown(), "compartment click closes the hub")
+        mb._scripts.OnDragStart(mb)
+        mb._scripts.OnDragStop(mb)
 
         -- Open the hub and visit every pane.
         SlashCmdList.FOREVERGAMEHUB("")
@@ -131,6 +146,9 @@ H.test("full addon loads and runs a game through real events with UI enabled", f
         H.eq(ns.stats.db.losses, 1)
         ns.UI:ShowPane("stats")
 
+        mb._scripts.OnEnter(mb)
+        SlashCmdList.FOREVERGAMEHUB("minimap off")
+        H.ok(not mb:IsShown(), "minimap button hidden")
         SlashCmdList.FOREVERGAMEHUB("set spectate off")
         H.ok(not ns.Spectator.frame:IsShown())
     end)
