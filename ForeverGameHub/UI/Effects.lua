@@ -123,6 +123,17 @@ function Effects:StopAll()
     if self.flash then self.flash.anim:Stop(); self.flash:Hide() end
 end
 
+-- The end-banner subtitle for a wagered game, or nil when nothing was at stake.
+function Effects.WagerSub(s, player)
+    local debtor, creditor, amount = ns.DeathRoll.WagerOutcome(s)
+    if not amount then return nil end
+    if amount == 0 then return "Double or nothing: the debt is cancelled" end
+    local gold = Util.Gold(amount)
+    if Util.SameName(creditor, player) then return string.format("%s owes you %s", Util.ShortName(debtor), gold) end
+    if Util.SameName(debtor, player) then return string.format("You owe %s %s", Util.ShortName(creditor), gold) end
+    return string.format("%s owes %s %s", Util.ShortName(debtor), Util.ShortName(creditor), gold)
+end
+
 local function onDeathRoll(kind, s)
     if not s then return end
     local player = ns.PlayerName()
@@ -133,13 +144,13 @@ local function onDeathRoll(kind, s)
     if kind == "invited" then
         if Util.SameName(s.guest, player) then
             Effects:Sound("invite")
-            Effects:Banner("Death Roll challenge!", string.format("%s challenges you (1-%d)", host, s.limit))
+            Effects:Banner("Death Roll challenge!", string.format("%s challenges you (1-%d%s)", host, s.limit, ns.DeathRoll.StakeText(s)))
         elseif not mine then
-            Effects:Banner("Death Roll challenge", string.format("%s challenged %s (1-%d)", host, guest, s.limit))
+            Effects:Banner("Death Roll challenge", string.format("%s challenged %s (1-%d%s)", host, guest, s.limit, ns.DeathRoll.StakeText(s)))
         end
     elseif kind == "accepted" or kind == "started" then
         Effects:Sound("start")
-        Effects:Banner("Death Roll!", string.format("%s vs %s from 1-%d", host, guest, s.limit))
+        Effects:Banner("Death Roll!", string.format("%s vs %s from 1-%d%s", host, guest, s.limit, ns.DeathRoll.StakeText(s)))
     elseif kind == "rolled" then
         Effects:Sound("roll")
         Effects:LowRoll(s:LastRoll())
@@ -150,20 +161,34 @@ local function onDeathRoll(kind, s)
         end
     elseif kind == "finished" then
         local loser, winner = Util.ShortName(s.loser), Util.ShortName(s.winner)
+        local wager = Effects.WagerSub(s, player)
         if ns.Spectator then ns.Spectator:Shake() end
         if Util.SameName(s.winner, player) then
             Effects:Sound("win")
             Effects:Flash(1, 0.82, 0)
-            Effects:Banner("VICTORY!", string.format("%s rolled a 1. You win the Death Roll!", loser), 1, 0.82, 0, Effects.VICTORY)
+            Effects:Banner("VICTORY!", wager or string.format("%s rolled a 1. You win the Death Roll!", loser), 1, 0.82, 0, Effects.VICTORY)
         elseif Util.SameName(s.loser, player) then
             Effects:Sound("lose")
             Effects:Flash(1, 0, 0)
-            Effects:Banner("DEFEAT!", string.format("You rolled a 1. %s wins the Death Roll", winner), 1, 0.2, 0.2, Effects.SKULL)
+            Effects:Banner("DEFEAT!", wager or string.format("You rolled a 1. %s wins the Death Roll", winner), 1, 0.2, 0.2, Effects.SKULL)
         else
             Effects:Sound("finale")
             Effects:Flash(1, 0.5, 0)
-            Effects:Banner(string.format("%s wins / %s loses", winner, loser), "Death Roll: a 1 was rolled", 1, 0.82, 0, Effects.SKULL)
+            Effects:Banner(string.format("%s wins / %s loses", winner, loser), wager or "Death Roll: a 1 was rolled", 1, 0.82, 0, Effects.SKULL)
         end
+    elseif kind == "double_offered" and s.don then
+        local loser, winner = Util.ShortName(s.loser), Util.ShortName(s.winner)
+        local stake = Util.Gold(s.don.stake)
+        if Util.SameName(s.winner, player) then
+            Effects:Sound("invite")
+            Effects:Banner("Double or nothing?", string.format("%s wants a rematch from 1-%d for %s", loser, s.limit, stake))
+        elseif not mine then
+            Effects:Banner("Double or nothing!", string.format("%s offers %s 1-%d for %s", loser, winner, s.limit, stake))
+        end
+    elseif kind == "double_accepted" then
+        Effects:Sound("tension")
+        Effects:Banner("Double or nothing accepted!", string.format("%s vs %s from 1-%d for %s", Util.ShortName(s.winner),
+            Util.ShortName(s.loser), s.limit, Util.Gold(s.don and s.don.stake or s.wager * 2)), 1, 0.82, 0)
     end
 end
 

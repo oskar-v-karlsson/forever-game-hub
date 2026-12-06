@@ -68,8 +68,10 @@ function ns.InitDB(saved, charSaved)
     charSaved = type(charSaved) == "table" and charSaved or {}
     saved.stats = nil -- pre-release builds kept stats account-wide; they can't be attributed to a character
     charSaved.stats = charSaved.stats or {}
+    if type(charSaved.wagers) ~= "table" then charSaved.wagers = {} end
     ns.db, ns.charDb = saved, charSaved
     ns.Settings.Init(saved)
     ns.stats = ns.Stats.New(charSaved.stats)
+    ns.ledger = ns.Ledger.New(charSaved.wagers)
     return saved, charSaved
 end

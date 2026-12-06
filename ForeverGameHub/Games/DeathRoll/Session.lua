@@ -40,6 +40,12 @@ function Session.New(opts)
         createdAt = now,
         updatedAt = now,
         unverified = 0,
+        -- Wagers (gold, honour-based): `chain` links double-or-nothing games, `debtor` is whose debt this game
+        -- doubles (nil for the first game), `chainStep` counts games in the chain.
+        wager = Util.ToInt(opts.wager, 0, 9999999) or 0,
+        chain = (type(opts.chain) == "string" and opts.chain ~= "") and opts.chain or opts.id,
+        debtor = opts.debtor,
+        chainStep = Util.ToInt(opts.chainStep, 1) or 1,
     }, Session)
 end
 

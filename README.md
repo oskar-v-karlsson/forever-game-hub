@@ -2,7 +2,7 @@
 
 A party-games addon for **World of Warcraft: Forever**. The first game is **Death Roll**. Party and raid members watching a game see a live duel-card popup, banners and sound effects, and each player keeps local stats. The hub is built so that more games can be added later.
 
-> **No gold is ever handled.** The addon does no wagering, trading or payments. It only tracks rolls.
+> **Wagers are honour-based. The addon never moves gold.** It only agrees on the stake, records who owes whom and reminds you. Debts are settled by trade or mail, and the addon never fills in a trade amount.
 
 ## Install
 
@@ -17,6 +17,8 @@ The TOC targets Forever only, with `## Interface: 16001` and `## AllowLoadGameTy
 3. Players take turns rolling `1-N`, starting with the challenger. Each roll becomes the next `N`. Whoever rolls a **1** loses.
 4. Roll with the big **Roll** button in the game popup, `/fgh roll`, or a plain `/roll N`. A roll with the wrong range or out of turn doesn't count.
 5. When the game ends, `/fgh rematch` starts a new one.
+
+Add a gold wager with a trailing `g`: `/fgh dr Percy Fawcett 1000 50g`, or `/fgh dr 50g` for your target and your last starting number. The hub's Death Roll tab also has a **Wager (g)** field. Your opponent sees the stake before accepting ("Percy Fawcett challenges you to a Death Roll: 1-1000 for 50g"), and so do spectators. Leave it empty or `0` for a normal game.
 
 If your opponent doesn't have the addon, use a **manual game** (`/fgh manual <name> <number>`). Your client tracks both players' `/roll` results.
 
@@ -35,6 +37,18 @@ Both players and party/raid spectators with the addon get a movable popup for th
 
 Every effect can be turned off (see Settings below).
 
+### Wagers and double or nothing
+
+- **The stake** shows on the duel card as a gold coin and amount under "VS", in the slim tracker, and on the end banners ("VICTORY! Percy owes you 50g", "DEFEAT! You owe Percy 50g").
+- **Double or nothing.** Within 60 seconds of losing a wagered game, the loser can click **Double or nothing (100g)** on the end card, or type `/fgh double`. The winner gets an Accept/Decline popup, and spectators see the offer too.
+  - Accepting starts a linked game from the same starting number for twice the stake. The winner rolls first.
+  - If the original loser wins the linked game, the debt is cancelled. If they lose again, they owe the doubled stake, and they can offer double or nothing again. The chain has no limit.
+  - Only the chain's final game counts: earlier debts in the chain are replaced, not added up.
+  - An offer that isn't answered within 60 seconds counts as a decline.
+  - If an accepted linked game is declined, cancelled (even mid-game) or never starts, the earlier result stands.
+- **The ledger** (the hub's **Wagers** tab, or `/fgh wagers`) lists open debts and a settled history. It is stored per character. Each side records its own entry once the chain is settled, meaning the result is confirmed and double or nothing was declined, timed out or not offered in time. Unverified results are marked. Mark a debt paid with **Paid** or `/fgh paid <n>`.
+- **Pay now** (on the loser's end card, in the Wagers tab, or `/fgh pay`) opens a trade window with the winner when they are in your group and nearby. Enter the gold yourself; the addon prints the amount but never sets it. If trading isn't possible, it tells you to use the mail.
+
 ## Minimap button
 
 A dice button on the minimap ring opens and closes the hub, like `/fgh`. Drag it around the ring to move it; its position is saved account-wide. Its tooltip shows your current Death Roll game, if any: the opponent and whose turn it is. Hide it with `/fgh minimap off` or the Settings tab. The hub is also listed in the minimap's addon compartment menu, when the client has one; that entry stays even when the button is hidden.
@@ -45,9 +59,11 @@ A dice button on the minimap ring opens and closes the hub, like `/fgh`. Drag it
 | --- | --- |
 | `/fgh` (or `/gamehub`) | Open or close the hub window |
 | `/fgh show` | Reopen your game's popup after closing it (opens the hub when you have no game) |
-| `/fgh dr [name] [number]` | Challenge a player, or your target. The name can be two words (`/fgh dr Percy Fawcett 1000`); leave out the number to use your last starting number |
-| `/fgh manual [name] [number]` | Track a game against someone without the addon |
-| `/fgh accept`, `/fgh decline` | Answer a challenge |
+| `/fgh dr [name] [number] [wager]g` | Challenge a player, or your target. The name can be two words (`/fgh dr Percy Fawcett 1000 50g`); leave out the number to use your last starting number, and the wager for a normal game |
+| `/fgh manual [name] [number] [wager]g` | Track a game against someone without the addon |
+| `/fgh accept`, `/fgh decline` | Answer a challenge, or a double-or-nothing offer when there is no pending challenge |
+| `/fgh double` | After losing a wager, offer double or nothing |
+| `/fgh wagers`, `/fgh paid <n>`, `/fgh pay` | List open wagers, mark one paid, or open a trade with whoever you owe |
 | `/fgh roll`, `/fgh cancel`, `/fgh rematch` | In-game actions |
 | `/fgh stats`, `/fgh lb` | Your stats and leaderboard |
 | `/fgh set <option> on\|off` | Change a setting |
@@ -162,7 +178,8 @@ Every push to `main` (a merged PR) makes a release automatically (`.github/workf
   - the exact `SendAddonMessage` result values
   - sound IDs
   - StaticPopup behaviour
-- Stats are saved per character (`ForeverGameHubCharDB`) and only count games your client saw end. Settings are account-wide.
+- Stats and wagers are saved per character (`ForeverGameHubCharDB`) and only count games your client saw end. Settings are account-wide.
+- Wagers are honour-based. Each player records their own ledger entry, and nothing stops someone from not paying. Pay now relies on `InitiateTrade`, which only works with a nearby group member.
 - The game popup drops a spectated game when either player leaves your group, or after 5 minutes without activity.
 - Players outside your group are messaged by whisper, which may not reach every realm or faction. Spectating only works within your party or raid.
 

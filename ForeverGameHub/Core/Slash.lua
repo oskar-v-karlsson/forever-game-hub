@@ -7,9 +7,11 @@ ns.Slash = Slash
 Slash.HELP = {
     "/fgh - open the game hub",
     "/fgh show - reopen your game's popup (or open the hub when you have no game)",
-    "/fgh dr [name] [number] - challenge a player (or your target) to a Death Roll, e.g. /fgh dr Percy Fawcett 1000",
-    "/fgh manual [name] [number] - track a Death Roll vs. a player without the addon",
-    "/fgh accept | decline - answer a challenge",
+    "/fgh dr [name] [number] [wager]g - challenge a player (or your target) to a Death Roll, e.g. /fgh dr Percy Fawcett 1000 50g",
+    "/fgh manual [name] [number] [wager]g - track a Death Roll vs. a player without the addon",
+    "/fgh accept | decline - answer a challenge or a double-or-nothing offer",
+    "/fgh double - after losing a wager, offer double or nothing (same starting number, twice the stake)",
+    "/fgh wagers - open wagers; /fgh paid <n> marks one paid; /fgh pay opens a trade with who you owe",
     "/fgh roll - roll for your turn (same as /roll N)",
     "/fgh cancel | rematch",
     "/fgh stats | lb - your stats and leaderboard",
@@ -19,7 +21,7 @@ Slash.HELP = {
     "/fgh status - compatibility, messaging and name diagnostics",
     "/fgh debug names - show how the client reports player names",
     "/fgh resetstats confirm - wipe this character's stats",
-    "Roll results always come from Blizzard's /roll. No gold is handled.",
+    "Roll results always come from Blizzard's /roll. Wagers are honour-based: the addon never moves gold; settle by trade or mail.",
 }
 
 local BOOL = { on = true, off = false, ["true"] = true, ["false"] = false, ["1"] = true, ["0"] = false, yes = true, no = false }
@@ -32,20 +34,27 @@ local function report(ok, err)
     if not ok and err then ns.Print(err) end
 end
 
--- Splits "<name words...> [number]" into a name (nil when empty) and a limit. Character names never contain
--- digits, so a last word with a digit is the limit; returns nil, nil, err when that word isn't a whole number.
+-- Splits "<name words...> [number] [wager]g" into a name (nil when empty), a limit and a wager. Character names
+-- never contain digits, so a last word with a digit ending in "g" is the wager and a last word with a digit
+-- is the limit. Returns nil, nil, nil, err when one of them isn't a whole number.
 function Slash.ParseChallenge(words, first)
     local last = #words
-    local limit
+    local limit, wager
+    if last >= first and words[last]:find("%d") and words[last]:lower():find("g$") then
+        local err
+        wager, err = ns.Ledger.ParseWager(words[last])
+        if not wager then return nil, nil, nil, err .. " e.g. /fgh dr Percy Fawcett 1000 50g" end
+        last = last - 1
+    end
     if last >= first and words[last]:find("%d") then
         limit = words[last]
         if not limit:match("^%d+$") then
-            return nil, nil, string.format("\"%s\" isn't a valid starting number. Use a whole number, e.g. /fgh dr Percy Fawcett 1000", limit)
+            return nil, nil, nil, string.format("\"%s\" isn't a valid starting number. Use a whole number, e.g. /fgh dr Percy Fawcett 1000", limit)
         end
         last = last - 1
     end
     local name = last >= first and table.concat(words, " ", first, last) or nil
-    return name, limit
+    return name, limit, wager
 end
 
 function Slash.Handle(input)
@@ -61,16 +70,30 @@ function Slash.Handle(input)
     elseif cmd == "help" or cmd == "?" then
         printLines(Slash.HELP)
     elseif cmd == "dr" or cmd == "deathroll" or cmd == "challenge" or cmd == "manual" then
-        local name, limit, err = Slash.ParseChallenge(words, 2)
+        local name, limit, wager, err = Slash.ParseChallenge(words, 2)
         if err then
             ns.Print(err)
         else
-            report(DR:Challenge(name or ns.TargetName(), limit, cmd == "manual"))
+            report(DR:Challenge(name or ns.TargetName(), limit, cmd == "manual", wager))
         end
-    elseif cmd == "accept" then
-        report(DR:Accept())
-    elseif cmd == "decline" then
-        report(DR:Decline())
+    elseif cmd == "accept" or cmd == "decline" then
+        -- A pending challenge comes first; otherwise this answers a double-or-nothing offer.
+        if not DR:PendingInvite() and DR:PendingDouble() then
+            report(DR:AnswerDouble(nil, cmd == "accept"))
+        elseif cmd == "accept" then
+            report(DR:Accept())
+        else
+            report(DR:Decline())
+        end
+    elseif cmd == "double" or cmd == "don" then
+        report(DR:OfferDouble())
+    elseif cmd == "pay" then
+        report(DR:PayNow())
+    elseif cmd == "wagers" or cmd == "debts" then
+        printLines(ns.ledger:Lines())
+    elseif cmd == "paid" then
+        local e, err = ns.ledger:MarkPaid(words[2] or 1, ns.ServerTime())
+        if e then ns.Print("Marked as paid: " .. ns.Ledger.Describe(e)) else ns.Print(err) end
     elseif cmd == "cancel" then
         report(DR:Cancel())
     elseif cmd == "rematch" then

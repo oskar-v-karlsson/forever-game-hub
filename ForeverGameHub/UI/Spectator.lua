@@ -7,12 +7,16 @@ local Util, Settings, Style = ns.Util, ns.Settings, ns.Style
 --
 -- Layout (full card, 320 wide; every row has a fixed top offset and height so nothing can overlap):
 --   header    y=-8   h=16  title (left) | collapse + close buttons (top right)
---   players   y=-30  h=66  two 120-wide columns (portrait 40x40 over a one-line name), "VS" between them
+--   players   y=-30  h=66  two 120-wide columns (portrait 40x40 over a one-line name), "VS" between them;
+--             the stake (coin + "50g", 60x14) sits under VS at y=-72, inside the 60 px gap between the columns
 --   max       y=-100 h=42  the current max, full width
 --   turn      y=-144 h=16  whose turn it is / the result
 --   bar       y=-164 h=8   danger bar, inset 12 on both sides
 --   history   y=-178 h=28  roll chain, at most 2 lines
+--   wager     y=-208 h=14  who owes whom / double-or-nothing state, wagered games only (+18 card height)
 --   roll      bottom 10, 180x30, players only (card is 250 high with it, 214 without)
+--   end card  bottom 10, the loser's "Double or nothing (100g)" 170x26 at the left and "Pay now" 110x26 at the
+--             right (centred when alone), in the same slot as the Roll button, which is hidden once a game ends
 -- Collapsed: 320x30, one line of text from x=10 to the buttons on the right (a 64x20 Roll button for
 -- players, then collapse/close), plus a 3 px danger bar along the bottom.
 local Spectator = {}
@@ -22,6 +26,7 @@ Spectator.WIDTH = 320
 Spectator.HEIGHT = 250
 Spectator.HEIGHT_SPECTATOR = 214
 Spectator.HEIGHT_COLLAPSED = 30
+Spectator.WAGER_ROW = 18
 Spectator.COLUMN_W = 120
 Spectator.CHAIN_ITEMS = 9
 Spectator.COUNTDOWN_SECONDS = 0.7
@@ -30,6 +35,12 @@ Spectator.SHAKE_SECONDS = 0.45
 local SKULL = "Interface\\TargetingFrame\\UI-TargetingFrame-Skull"
 local DEFAULT_PORTRAIT = "Interface\\Icons\\INV_Misc_Dice_01"
 local GOLD = { 1, 0.82, 0 }
+local COIN = "|TInterface\\MoneyFrame\\UI-GoldIcon:12:12:0:0|t"
+
+function Spectator.StakeLabel(s)
+    if not s or (s.wager or 0) <= 0 then return "" end
+    return COIN .. " " .. Util.Gold(s.wager)
+end
 
 local function call(obj, method, ...)
     if obj and type(obj[method]) == "function" then return obj[method](obj, ...) end
@@ -165,6 +176,10 @@ function Spectator:Build()
     f.vs:SetSize(50, 20)
     f.vs:SetText("VS")
     call(f.vs, "SetTextColor", 0.75, 0.75, 0.75)
+    f.stake = makeText(full, "GameFontNormalSmall")
+    f.stake:SetPoint("TOP", full, "TOP", 0, -72)
+    f.stake:SetHeight(14)
+    oneLine(f.stake, 60)
 
     f.max = makeText(full, "GameFontNormalHuge")
     f.max:SetPoint("TOP", full, "TOP", 0, -100)
@@ -194,6 +209,26 @@ function Spectator:Build()
     call(f.history, "SetJustifyV", "TOP")
     call(f.history, "SetWordWrap", true)
     call(f.history, "SetMaxLines", 2)
+
+    f.wager = makeText(full, "GameFontNormalSmall")
+    f.wager:SetPoint("TOP", full, "TOP", 0, -208)
+    f.wager:SetHeight(14)
+    oneLine(f.wager, self.WIDTH - 24)
+
+    -- End card actions for a lost wager: offer double or nothing, or open a trade to pay.
+    f.doubleButton = CreateFrame("Button", nil, full, "UIPanelButtonTemplate")
+    f.doubleButton:SetSize(170, 26)
+    f.doubleButton:SetScript("OnClick", function()
+        local _, err = ns.DeathRoll:OfferDouble(Spectator.shownId)
+        if err then ns.Print(err) end
+    end)
+    f.payButton = CreateFrame("Button", nil, full, "UIPanelButtonTemplate")
+    f.payButton:SetSize(110, 26)
+    f.payButton:SetText("Pay now")
+    f.payButton:SetScript("OnClick", function()
+        local _, err = ns.DeathRoll:PayNow()
+        if err then ns.Print(err) end
+    end)
 
     -- Roll button: players only, glowing and pulsing on your turn.
     local roll = CreateFrame("Button", "ForeverGameHubRollButton", body, "UIPanelButtonTemplate")
@@ -370,6 +405,29 @@ function Spectator:UpdateRollButton(s, player, small)
     end
 end
 
+-- The loser's end-card buttons. Returns true when at least one is shown.
+function Spectator:UpdateWagerButtons(s, player)
+    local f = self.frame
+    local dbl, pay = f.doubleButton, f.payButton
+    local stake = s.status == "finished" and ns.DeathRoll:CanOfferDouble(s)
+    local debtor, _, amount = ns.DeathRoll.WagerOutcome(s)
+    local owe = amount and amount > 0 and Util.SameName(debtor, player)
+        and not (s.don and (s.don.state == "offered" or s.don.state == "accepted"))
+    if stake then dbl:SetText(string.format("Double or nothing (%s)", Util.Gold(stake))) end
+    dbl:SetShown(stake and true or false)
+    pay:SetShown(owe and true or false)
+    dbl:ClearAllPoints()
+    pay:ClearAllPoints()
+    if stake and owe then
+        dbl:SetPoint("BOTTOMLEFT", f.full, "BOTTOMLEFT", 12, 12)
+        pay:SetPoint("BOTTOMRIGHT", f.full, "BOTTOMRIGHT", -12, 12)
+    else
+        dbl:SetPoint("BOTTOM", f.full, "BOTTOM", 0, 12)
+        pay:SetPoint("BOTTOM", f.full, "BOTTOM", 0, 12)
+    end
+    return (stake or owe) and true or false
+end
+
 -- Reopens the popup after it was closed. Returns false when there is no game to show.
 function Spectator:ShowPopup()
     self.dismissedId = nil
@@ -423,6 +481,7 @@ function Spectator:Update()
             Style.Colorize(tostring(target), r, g, b),
             turnText(s, player),
         }
+        if (s.wager or 0) > 0 then table.insert(parts, 2, Spectator.StakeLabel(s)) end
         if last and s.status == "active" then parts[#parts + 1] = string.format("last %s %d", Util.ShortName(last.roller), last.value) end
         f.slimText:SetText(table.concat(parts, "  |cff888888|||r  "))
         local roll = f.rollButton
@@ -437,7 +496,13 @@ function Spectator:Update()
         f.slimBar:SetStatusBarColor(r, g, b)
         f.slimBar:SetValue(danger)
     else
-        f:SetHeight(s:IsParticipant(player) and s:IsOpen() and self.HEIGHT or self.HEIGHT_SPECTATOR)
+        local wagered = (s.wager or 0) > 0
+        f.stake:SetText(Spectator.StakeLabel(s))
+        f.wager:SetShown(wagered)
+        f.wager:SetText(wagered and ns.DeathRoll.WagerLine(s, player) or "")
+        local actions = self:UpdateWagerButtons(s, player)
+        local height = (s:IsParticipant(player) and s:IsOpen() or actions) and self.HEIGHT or self.HEIGHT_SPECTATOR
+        f:SetHeight(height + (wagered and self.WAGER_ROW or 0))
         updateColumn(f.left, s, s.host, 1)
         updateColumn(f.right, s, s.guest, 2)
         if not animated and not self.countdown then self:SetMaxText(target, s.limit) end
