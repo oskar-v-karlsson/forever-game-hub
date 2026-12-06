@@ -19,6 +19,7 @@ local BUFFER_SECONDS = 60 -- how long an unclaimed /roll may wait for session me
 local BUFFER_MAX = 30
 local ACCEPT_RETRY = 5 -- resend an unconfirmed acceptance once after this many seconds
 local SPECTATOR_IDLE = 300 -- drop a spectated game with no activity for this long
+local REPORT_SLACK = 5 -- a roll report's own /roll is seen at most this long before the report
 DR.BUFFER_SECONDS, DR.SPECTATOR_IDLE = BUFFER_SECONDS, SPECTATOR_IDLE
 
 local function me() return ns.PlayerName() end
@@ -406,8 +407,12 @@ local function canSpectate(host, guest, channel)
     return channel ~= "WHISPER" and ns.Comm.InMyGroup(host) and ns.Comm.InMyGroup(guest)
 end
 
-function DR:Start(s, now)
+-- Only /rolls seen at or after `since` can count. Every client cuts off where it learns the host started the game:
+-- the host when it sends START, the others when START arrives (it is sent before any in-game roll), so rolls made
+-- before the game started are ignored everywhere and all clients agree on the step and turn.
+function DR:Start(s, now, since)
     if not s:Accept(now) then return false end
+    s.bufferSince = since or now
     self:Emit("accepted", s)
     self:Reconcile(s)
     return true
@@ -435,17 +440,20 @@ function DR:OnRollReport(a, sender, channel, now, player)
             status = "active", role = "spectator",
         })
         if not s then return end
-        s.bufferSince = now - BUFFER_SECONDS
+        s.bufferSince = now - REPORT_SLACK -- older rolls may predate the game
         self:Store(s)
     elseif not (Util.SameName(s.host, host) and Util.SameName(s.guest, guest)) then
         return
     end
     if s.status == "invited" then
         if Util.SameName(s.guest, player) then return end -- we never accepted
+        -- Missed START: only the reported roll itself, seen just before this report, may come from the buffer.
         s:Accept(now)
+        s.bufferSince = now - REPORT_SLACK
     elseif s.status == "accepting" then
         if not Util.SameName(sender, s.host) then return end
-        self:Start(s, now) -- the host's first roll doubles as the start confirmation
+        -- The host's first roll doubles as the start confirmation; the host only rolls after our acceptance.
+        self:Start(s, now, s.acceptAt)
     end
 
     local step_, max_ = Util.ToInt(step, 1), Util.ToInt(max, 1)
@@ -508,6 +516,7 @@ function DR:OnMessage(msg, sender, channel)
         if amHost then
             if s.status == "invited" then
                 s:Accept(now)
+                s.bufferSince = now -- our /rolls before this point don't count
                 send(MSG.START, s, s.guest, s.id)
                 self:Emit("accepted", s)
             elseif s.status == "active" and s.step == 0 then
@@ -515,9 +524,8 @@ function DR:OnMessage(msg, sender, channel)
             elseif s.status == "expired" or s.status == "cancelled" then
                 send(MSG.CANCEL, s, s.guest, s.id, s.status == "expired" and "expired" or "cancelled")
             end
-        elseif s.status == "invited" and s.role == "spectator" then
-            self:Start(s, now)
         end
+        -- Spectators wait for the host's START: the host may still /roll before our ACCEPT reaches it.
     elseif t == MSG.START then
         if Util.SameName(sender, s.host) and (s.status == "accepting" or (s.status == "invited" and s.role == "spectator")) then
             self:Start(s, now)

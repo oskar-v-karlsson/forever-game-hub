@@ -420,3 +420,59 @@ H.test("players can't report the other player's rolls or force a game on someone
     cara.Comm:OnAddonMessage(P.PREFIX, assert(P.Encode("DR", "INV", "zx", "Mallory-Realm", "Victim-Realm", 100, "i")), "WHISPER", "Mallory")
     H.eq(next(cara.DeathRoll.sessions), nil)
 end)
+
+local function agree(clients, id, step, max, label)
+    for _, c in ipairs(clients) do
+        local cs = c.DeathRoll.sessions[id]
+        H.eq(cs.status, "active", label .. ": " .. c.PlayerName() .. " status")
+        H.eq(cs.step, step, label .. ": " .. c.PlayerName() .. " step")
+        H.eq(cs.max, max, label .. ": " .. c.PlayerName() .. " max")
+        H.eq(cs:CurrentRoller(), clients[1].DeathRoll.sessions[id]:CurrentRoller(), label .. ": " .. c.PlayerName() .. " turn")
+    end
+end
+
+local function playAfterEarlyRoll(rollBeforeHostHearsAccept)
+    local net, alice, bob, cara = party("Alice", "Bob", "Cara")
+    local all = { alice, bob, cara }
+    local s = assert(alice.DeathRoll:Challenge("Bob", 1000))
+    net:Deliver()
+    if not rollBeforeHostHearsAccept then
+        net:Roll("Alice", 700, 1000) -- before Bob accepts
+        net:Tick(1)
+    end
+    bob.DeathRoll:Accept()
+    if rollBeforeHostHearsAccept then
+        net:Tick(1)
+        net:Roll("Alice", 700, 1000) -- Bob accepted, but his ACCEPT hasn't reached Alice yet
+    end
+    net:Tick(1)
+    net:Deliver()
+    agree(all, s.id, 0, 1000, "after start")
+    H.ok(alice.DeathRoll.sessions[s.id]:CurrentRoller() == "Alice-Realm", "the host rolls first")
+
+    net:Roll("Alice", 400, 1000)
+    net:Deliver()
+    agree(all, s.id, 1, 400, "turn 1")
+    net:Roll("Bob", 150, 400)
+    net:Deliver()
+    agree(all, s.id, 2, 150, "turn 2")
+    net:Roll("Alice", 30, 150)
+    net:Deliver()
+    agree(all, s.id, 3, 30, "turn 3")
+    net:Roll("Bob", 1, 30)
+    net:Deliver()
+    for _, c in ipairs(all) do
+        local cs = c.DeathRoll.sessions[s.id]
+        H.eq(cs.status, "finished", c.PlayerName() .. " finished")
+        H.eq(cs.winner, "Alice-Realm", c.PlayerName() .. " winner")
+        H.eq(#cs.rolls, 4, c.PlayerName() .. " ignored the early roll")
+    end
+end
+
+H.test("a host roll before the guest accepts doesn't count on any client", function()
+    playAfterEarlyRoll(false)
+end)
+
+H.test("a host roll before the host hears the acceptance doesn't count on any client", function()
+    playAfterEarlyRoll(true)
+end)
