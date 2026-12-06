@@ -150,3 +150,7 @@ Every push to `main` (a merged PR) makes a release automatically (`.github/workf
 - Stats are saved per character (`ForeverGameHubCharDB`) and only count games your client saw end. Settings are account-wide.
 - The game tracker drops a spectated game when either player leaves your group, or after 5 minutes without activity.
 - Players outside your group are messaged by whisper, which may not reach every realm or faction. Spectating only works within your party or raid.
+
+## License
+
+GPL-2.0. See [LICENSE](LICENSE).
