@@ -132,17 +132,47 @@ function Comm.GroupChannel()
     if IsInGroup and IsInGroup() then return "PARTY" end
 end
 
+-- Unit tokens of the current group, including "player" (empty when not grouped).
+function Comm.GroupUnits()
+    local units = {}
+    if IsInRaid and IsInRaid() then
+        local n = GetNumGroupMembers and GetNumGroupMembers() or 0
+        for i = 1, n do units[#units + 1] = "raid" .. i end
+    elseif IsInGroup and IsInGroup() then
+        units[1] = "player"
+        local n = GetNumSubgroupMembers and GetNumSubgroupMembers() or 0
+        for i = 1, n do units[#units + 1] = "party" .. i end
+    end
+    return units
+end
+
+-- The group member's name exactly as the client reports it (GetUnitName(unit, true)), or nil.
+-- Matching is case-insensitive and works for two-word names with or without "-Realm".
+function Comm.FindGroupMember(name)
+    if type(name) ~= "string" or not GetUnitName then return nil end
+    for _, unit in ipairs(Comm.GroupUnits()) do
+        local ok, full = pcall(GetUnitName, unit, true)
+        if ok and type(full) == "string" and not ns.IsSecret(full) and Util.SameName(full, name) then
+            return full, unit
+        end
+    end
+end
+
 function Comm.InMyGroup(name)
     if type(name) ~= "string" then return false end
     local function check(n)
-        return ((UnitInParty and UnitInParty(n)) or (UnitInRaid and UnitInRaid(n))) and true or false
+        local ok, inGroup = pcall(function()
+            return (UnitInParty and UnitInParty(n)) or (UnitInRaid and UnitInRaid(n))
+        end)
+        return ok and inGroup and true or false
     end
     if check(name) then return true end
     local realm = name:match("%-(.+)$")
-    if not realm or Util.SameName(realm, ns.PlayerRealm()) then
-        return check(Util.ShortName(name)) and true or false
+    if (not realm or Util.SameRealm(realm, ns.PlayerRealm())) and check(Util.ShortName(name)) then
+        return true
     end
-    return false
+    -- UnitInParty/UnitInRaid may not resolve every name format (e.g. two-word names), so also walk the group.
+    return Comm.FindGroupMember(name) ~= nil
 end
 
 -- Group channel when the other player is in our group (so spectators see it), otherwise a whisper.

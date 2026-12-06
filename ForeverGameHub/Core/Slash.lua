@@ -6,7 +6,7 @@ ns.Slash = Slash
 
 Slash.HELP = {
     "/fgh - open the game hub",
-    "/fgh dr [name] [number] - challenge a player (or your target) to a Death Roll",
+    "/fgh dr [name] [number] - challenge a player (or your target) to a Death Roll, e.g. /fgh dr Percy Fawcett 1000",
     "/fgh manual [name] [number] - track a Death Roll vs. a player without the addon",
     "/fgh accept | decline - answer a challenge",
     "/fgh roll - roll for your turn (same as /roll N)",
@@ -15,7 +15,8 @@ Slash.HELP = {
     "/fgh set <option> on|off - options: " .. table.concat(Settings.toggles, ", "),
     "/fgh settings - show current options",
     "/fgh minimap on|off - show or hide the minimap button",
-    "/fgh status - compatibility and messaging diagnostics",
+    "/fgh status - compatibility, messaging and name diagnostics",
+    "/fgh debug names - show how the client reports player names",
     "/fgh resetstats confirm - wipe this character's stats",
     "Roll results always come from Blizzard's /roll. No gold is handled.",
 }
@@ -30,6 +31,22 @@ local function report(ok, err)
     if not ok and err then ns.Print(err) end
 end
 
+-- Splits "<name words...> [number]" into a name (nil when empty) and a limit. Character names never contain
+-- digits, so a last word with a digit is the limit; returns nil, nil, err when that word isn't a whole number.
+function Slash.ParseChallenge(words, first)
+    local last = #words
+    local limit
+    if last >= first and words[last]:find("%d") then
+        limit = words[last]
+        if not limit:match("^%d+$") then
+            return nil, nil, string.format("\"%s\" isn't a valid starting number. Use a whole number, e.g. /fgh dr Percy Fawcett 1000", limit)
+        end
+        last = last - 1
+    end
+    local name = last >= first and table.concat(words, " ", first, last) or nil
+    return name, limit
+end
+
 function Slash.Handle(input)
     local words = {}
     for w in (input or ""):gmatch("%S+") do words[#words + 1] = w end
@@ -41,10 +58,12 @@ function Slash.Handle(input)
     elseif cmd == "help" or cmd == "?" then
         printLines(Slash.HELP)
     elseif cmd == "dr" or cmd == "deathroll" or cmd == "challenge" or cmd == "manual" then
-        local name, limit = words[2], words[3]
-        if name and tonumber(name) and not limit then name, limit = nil, name end
-        name = name or ns.TargetName()
-        report(DR:Challenge(name, limit, cmd == "manual"))
+        local name, limit, err = Slash.ParseChallenge(words, 2)
+        if err then
+            ns.Print(err)
+        else
+            report(DR:Challenge(name or ns.TargetName(), limit, cmd == "manual"))
+        end
     elseif cmd == "accept" then
         report(DR:Accept())
     elseif cmd == "decline" then
@@ -82,6 +101,13 @@ function Slash.Handle(input)
         end
     elseif cmd == "status" then
         printLines(ns.Compat:StatusLines())
+        printLines(ns.Compat:NameLines())
+    elseif cmd == "debug" then
+        if (words[2] or ""):lower() == "names" then
+            printLines(ns.Compat:NameLines())
+        else
+            ns.Print("Usage: /fgh debug names")
+        end
     elseif cmd == "resetstats" then
         if (words[2] or ""):lower() == "confirm" then
             ns.stats:Reset()

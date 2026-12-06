@@ -35,16 +35,21 @@ function Util.ToInt(v, lo, hi)
     return n
 end
 
--- WoW character names are capitalized; realms are kept as typed.
+-- Capitalizes each word of a typed name ("percy fawcett" -> "Percy Fawcett"); the realm is kept as typed.
+-- Only for names the player typed: names from the client (UnitName, GetUnitName, addon senders) are used as-is.
 function Util.CapitalizeName(name)
     if type(name) ~= "string" then return nil end
     name = Util.Trim(name)
     local short, rest = name:match("^([^%-]+)(.*)$")
     if not short then return name end
-    return short:sub(1, 1):upper() .. short:sub(2):lower() .. rest
+    short = Util.Trim(short):gsub("%s+", " "):gsub("(%S)(%S*)", function(first, tail)
+        return first:upper() .. tail:lower()
+    end)
+    return short .. rest
 end
 
 -- Returns "Name-Realm" (realm without spaces, hyphens or apostrophes) or "Name" when no realm is known.
+-- Forever names have two words ("Percy Fawcett"); the space and the name's case are kept.
 function Util.NormalizeName(name, defaultRealm)
     if type(name) ~= "string" then return nil end
     name = Util.Trim(name)
@@ -53,6 +58,8 @@ function Util.NormalizeName(name, defaultRealm)
     if not short then
         short, realm = name, defaultRealm
     end
+    short = Util.Trim(short):gsub("%s+", " ")
+    if short == "" then return nil end
     if realm then realm = realm:gsub("[%s%-']", "") end
     if not realm or realm == "" then return short end
     return short .. "-" .. realm
@@ -63,9 +70,18 @@ function Util.ShortName(name)
     return name:match("^([^%-]+)") or name
 end
 
+-- Case-insensitive; a name without "-Realm" is treated as being on the player's realm.
 function Util.SameName(a, b)
     if type(a) ~= "string" or type(b) ~= "string" then return false end
-    return a:lower() == b:lower()
+    local realm = ns.PlayerRealm and ns.PlayerRealm() or nil
+    a, b = Util.NormalizeName(a, realm), Util.NormalizeName(b, realm)
+    return a ~= nil and b ~= nil and a:lower() == b:lower()
+end
+
+-- Case-insensitive realm comparison that ignores spaces, hyphens and apostrophes.
+function Util.SameRealm(a, b)
+    if type(a) ~= "string" or type(b) ~= "string" then return false end
+    return a:gsub("[%s%-']", ""):lower() == b:gsub("[%s%-']", ""):lower()
 end
 
 -- Tiny internal event bus so game logic never depends on UI code.
