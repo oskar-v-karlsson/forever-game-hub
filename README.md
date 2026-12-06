@@ -1,0 +1,135 @@
+# Forever Game Hub
+
+A party-games addon for **World of Warcraft: Forever**. The first game is **Death Roll**. Party and raid members watching a game see popups, a live tracker and sound effects, and each player keeps local stats. The hub is built so that more games can be added later.
+
+> **No gold is ever handled.** The addon does no wagering, trading or payments. It only tracks rolls.
+
+## Install
+
+Copy the `ForeverGameHub/` folder into your Forever client's `Interface/AddOns/` folder, then restart the game or `/reload`.
+
+The TOC targets Forever only, with `## Interface: 16001` and `## AllowLoadGameType: forever`.
+
+## Death Roll
+
+1. Challenge a player with `/fgh dr <name> <number>`, or target them and type `/fgh dr 1000`. You can also use the hub window (`/fgh`).
+2. They accept or decline from the popup or with `/fgh accept` / `/fgh decline`.
+3. Players take turns rolling `1-N`, starting with the challenger. Each roll becomes the next `N`. Whoever rolls a **1** loses.
+4. Roll with the hub's **Roll** button, `/fgh roll`, or a plain `/roll N`. A roll with the wrong range or out of turn doesn't count.
+5. When the game ends, `/fgh rematch` starts a new one.
+
+If your opponent doesn't have the addon, use a **manual game** (`/fgh manual <name> <number>`). Your client tracks both players' `/roll` results.
+
+### Spectators
+
+Party and raid members with the addon see:
+- a compact, movable tracker showing the current range, whose turn it is and a tension bar
+- a "danger zone" warning when the range drops to 10 or less
+- a finale banner, screen flash and sound when someone rolls a 1
+
+Each of these can be turned off (see Settings below).
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `/fgh` (or `/gamehub`) | Open or close the hub window |
+| `/fgh dr [name] [number]` | Challenge a player, or your target |
+| `/fgh manual [name] [number]` | Track a game against someone without the addon |
+| `/fgh accept`, `/fgh decline` | Answer a challenge |
+| `/fgh roll`, `/fgh cancel`, `/fgh rematch` | In-game actions |
+| `/fgh stats`, `/fgh lb` | Your stats and leaderboard |
+| `/fgh set <option> on\|off` | Change a setting |
+| `/fgh settings` | Show current settings |
+| `/fgh status` | Compatibility and messaging diagnostics |
+| `/fgh resetstats confirm` | Wipe your local stats |
+| `/fgh help` | Show help |
+
+### Settings
+
+| Option | What it controls |
+| --- | --- |
+| `effects` | Screen flashes |
+| `popups` | Banners |
+| `sounds` | Sounds |
+| `spectate` | Show other players' games |
+| `hideInCombat` | Suppress effects and the tracker while you're in combat |
+| `compactSpectator` | One-line tracker |
+
+The same settings are in the hub's Settings tab.
+
+## How results are verified
+
+- **Blizzard's `/roll` is the only source of outcomes.** The addon never generates or picks numbers. The Roll button just calls the client's `RandomRoll(1, N)`.
+- Each client reads roll results from `CHAT_MSG_SYSTEM`. It parses them with the client's own localized `RANDOM_ROLL_RESULT` format string, so this works in any language and doesn't depend on English text.
+- Addon messages (prefix `FGHub`) only coordinate the game: challenges, accept/decline/cancel, and "I saw this roll" reports. Messages from anyone who isn't playing that game are ignored.
+- Sometimes a client can't see a roll, for example because the player is out of range, missed the invite, or the game is hiding system text. In that case a player's addon report is held for a short grace period and then applied, marked **unverified**.
+  - A later matching `/roll` result confirms or corrects the report.
+  - Unverified games are labelled in the UI, in chat and in stats.
+- Messaging problems are handled explicitly:
+  - throttled, restricted or failed sends
+  - malformed, duplicate or late messages
+  - peers running a newer protocol version
+  - secret (hidden) values
+- If messaging is unavailable altogether, manual games still work. `/fgh status` shows the messaging counters.
+
+## Compatibility notes
+
+Forever (Patch 1.60.1, interface `16001`) runs on the modern Mainline client and API family. That includes Midnight-era addon restrictions such as secret values and restrictions on addon messaging during encounters. The addon:
+
+- checks the client APIs at login and warns about anything missing (`/fgh status`)
+- doesn't send addon messages while chat messaging is locked down (`C_ChatInfo.InChatMessagingLockdown`)
+- understands both the boolean and the `Enum.SendAddonMessageResult` return values of `C_ChatInfo.SendAddonMessage`
+- treats secret system or addon-message values as unreadable rather than erroring
+
+References:
+- [Patch 1.60.1/API changes](https://warcraft.wiki.gg/wiki/Patch_1.60.1/API_changes) and [notes](https://warcraft.wiki.gg/wiki/Patch_1.60.1/API_changes/notes)
+- [C_ChatInfo.SendAddonMessage](https://warcraft.wiki.gg/wiki/API:C_ChatInfo.SendAddonMessage)
+- [CHAT_MSG_SYSTEM](https://warcraft.wiki.gg/wiki/Event:CHAT_MSG_SYSTEM)
+
+## Adding a game
+
+Games live in `ForeverGameHub/Games/<Name>/` and register with the hub:
+
+```lua
+local _, ns = ...
+local MyGame = { id = "TRIV", name = "Trivia", description = "..." } -- id: 1-6 alphanumeric chars
+
+function MyGame:OnMessage(msg, sender, channel) end -- msg = { game, type, args = {...} }
+function MyGame:OnSystemRoll(name, value, min, max) end -- optional
+function MyGame:OnTick(now) end -- optional, ~2x per second
+function MyGame:CreatePanel(parent) end -- optional hub pane; return a frame with :Refresh()
+
+ns.Hub:RegisterGame(MyGame)
+```
+
+- Send messages with `ns.Comm:SendTo(MyGame.id, "TYPE", otherPlayer, ...)`. Fields must not contain `^`, `|` or control characters.
+- Shared UI and effects are available as `ns.UI` and `ns.Effects`.
+- Add the new files to `ForeverGameHub.toc`.
+
+## Development
+
+Tests are plain Lua 5.1, the same version WoW uses, and need no game client. Run them from the repository root:
+
+```sh
+lua5.1 tests/run.lua
+```
+
+The tests cover:
+- the Death Roll state machine
+- message validation and the send queue
+- localized roll parsing
+- stats
+- slash commands
+- a multi-client simulation with spectators, lost messages and late joiners
+- a smoke test that loads the whole TOC against a mocked frame API
+
+## Limitations
+
+- **Not yet tested in the live Forever client.** API assumptions come from current documentation and are guarded at runtime, but these still need in-game checks:
+  - roll text visibility in instances
+  - the exact `SendAddonMessage` result values
+  - sound IDs
+  - StaticPopup behaviour
+- Stats are local to each character and only count games your client saw end.
+- Players outside your group are messaged by whisper, which may not reach every realm or faction. Spectating only works within your party or raid.

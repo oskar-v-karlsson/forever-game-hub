@@ -1,0 +1,152 @@
+local _, ns = ...
+local Util, Settings = ns.Util, ns.Settings
+
+-- Banners, screen flashes and sounds. Every call respects the user's settings
+-- (including "hide in combat") and silently does nothing if a client API is missing.
+local Effects = {}
+ns.Effects = Effects
+
+-- SOUNDKIT keys tried in order; missing keys are skipped.
+local SOUNDS = {
+    invite = { "READY_CHECK", "IG_PLAYER_INVITE" },
+    start = { "IG_QUEST_LOG_OPEN", "IG_MAINMENU_OPEN" },
+    roll = { "U_CHAT_SCROLL_BUTTON", "IG_MAINMENU_OPTION_CHECKBOX_ON" },
+    tension = { "RAID_WARNING", "ALARM_CLOCK_WARNING_3" },
+    win = { "IG_QUEST_LIST_COMPLETE", "READY_CHECK" },
+    lose = { "IG_QUEST_FAILED", "IG_QUEST_LOG_ABANDON_QUEST", "RAID_WARNING" },
+    finale = { "RAID_WARNING", "READY_CHECK" },
+}
+
+function Effects:Sound(key)
+    if not Settings.PresentationAllowed("sounds") or type(PlaySound) ~= "function" or type(SOUNDKIT) ~= "table" then return end
+    for _, soundName in ipairs(SOUNDS[key] or {}) do
+        local id = SOUNDKIT[soundName]
+        if id then
+            PlaySound(id, "SFX")
+            return
+        end
+    end
+end
+
+local function fadeGroup(frame, fadeIn, hold, fadeOut)
+    local group = frame:CreateAnimationGroup()
+    local a = group:CreateAnimation("Alpha")
+    a:SetFromAlpha(0)
+    a:SetToAlpha(1)
+    a:SetDuration(fadeIn)
+    a:SetOrder(1)
+    local b = group:CreateAnimation("Alpha")
+    b:SetFromAlpha(1)
+    b:SetToAlpha(0)
+    b:SetDuration(fadeOut)
+    b:SetStartDelay(hold)
+    b:SetOrder(2)
+    group:SetScript("OnFinished", function() frame:Hide() end)
+    return group
+end
+
+function Effects:GetBanner()
+    if self.banner then return self.banner end
+    local f = CreateFrame("Frame", nil, UIParent)
+    f:SetSize(640, 90)
+    f:SetPoint("TOP", UIParent, "TOP", 0, -170)
+    f:SetFrameStrata("HIGH")
+    f:Hide()
+    f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+    f.title:SetPoint("TOP")
+    f.sub = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+    f.sub:SetPoint("TOP", f.title, "BOTTOM", 0, -6)
+    f.anim = fadeGroup(f, 0.2, 2.6, 0.7)
+    self.banner = f
+    return f
+end
+
+function Effects:Banner(title, sub, r, g, b)
+    if not Settings.PresentationAllowed("popups") or not CreateFrame then return end
+    local f = self:GetBanner()
+    f.title:SetText(title or "")
+    f.title:SetTextColor(r or 1, g or 0.82, b or 0)
+    f.sub:SetText(sub or "")
+    f.anim:Stop()
+    f:SetAlpha(1)
+    f:Show()
+    f.anim:Play()
+end
+
+function Effects:Flash(r, g, b)
+    if not Settings.PresentationAllowed("effects") or not CreateFrame then return end
+    local f = self.flash
+    if not f then
+        f = CreateFrame("Frame", nil, UIParent)
+        f:SetAllPoints(UIParent)
+        f:SetFrameStrata("BACKGROUND")
+        f.tex = f:CreateTexture(nil, "BACKGROUND")
+        f.tex:SetAllPoints()
+        f.anim = fadeGroup(f, 0.12, 0.15, 0.6)
+        f:Hide()
+        self.flash = f
+    end
+    f.tex:SetColorTexture(r or 1, g or 0, b or 0, 0.22)
+    f.anim:Stop()
+    f:Show()
+    f.anim:Play()
+end
+
+function Effects:Preview()
+    self:Banner(ns.title, "Effects preview: banner, flash and sound")
+    self:Flash(1, 0.8, 0.2)
+    self:Sound("finale")
+end
+
+-- Hide any running effect immediately (e.g. when entering combat).
+function Effects:StopAll()
+    if self.banner then self.banner.anim:Stop(); self.banner:Hide() end
+    if self.flash then self.flash.anim:Stop(); self.flash:Hide() end
+end
+
+local function onDeathRoll(kind, s)
+    local player = ns.PlayerName()
+    local mine = s:IsParticipant(player)
+    if not mine and not Settings.Get("spectate") then return end
+    local host, guest = Util.ShortName(s.host), Util.ShortName(s.guest)
+
+    if kind == "invited" then
+        if Util.SameName(s.guest, player) then
+            Effects:Sound("invite")
+            Effects:Banner("Death Roll challenge!", string.format("%s challenges you (1-%d)", host, s.limit))
+        elseif not mine then
+            Effects:Banner("Death Roll challenge", string.format("%s challenged %s (1-%d)", host, guest, s.limit))
+        end
+    elseif kind == "accepted" or kind == "started" then
+        Effects:Sound("start")
+        Effects:Banner("Death Roll!", string.format("%s vs %s from 1-%d", host, guest, s.limit))
+    elseif kind == "rolled" then
+        Effects:Sound("roll")
+        if s:Tension() == "extreme" and not s.fxExtreme then
+            s.fxExtreme = true
+            Effects:Sound("tension")
+            Effects:Flash(1, 0.1, 0.1)
+            Effects:Banner("Danger zone!", string.format("Next roll: 1-%d", s.max), 1, 0.25, 0.2)
+        end
+    elseif kind == "finished" then
+        local loser, winner = Util.ShortName(s.loser), Util.ShortName(s.winner)
+        if Util.SameName(s.winner, player) then
+            Effects:Sound("win")
+            Effects:Flash(1, 0.82, 0)
+            Effects:Banner("You win!", string.format("%s rolled a 1", loser), 0.3, 1, 0.3)
+        elseif Util.SameName(s.loser, player) then
+            Effects:Sound("lose")
+            Effects:Flash(1, 0, 0)
+            Effects:Banner("You rolled a 1!", string.format("%s wins the Death Roll", winner), 1, 0.2, 0.2)
+        else
+            Effects:Sound("finale")
+            Effects:Flash(1, 0.5, 0)
+            Effects:Banner(string.format("%s rolled a 1!", loser), string.format("%s wins the Death Roll", winner))
+        end
+    end
+end
+
+ns.On("DEATHROLL", onDeathRoll)
+ns.On("COMBAT", function(inCombat)
+    if inCombat and Settings.Get("hideInCombat") then Effects:StopAll() end
+end)

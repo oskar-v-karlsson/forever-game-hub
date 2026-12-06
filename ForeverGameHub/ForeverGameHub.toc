@@ -1,0 +1,25 @@
+## Interface: 16001
+## Title: Forever Game Hub
+## Notes: Party games for WoW Forever, starting with Death Roll. Spectator popups, sounds and local stats. No gold is ever handled.
+## Author: oskar-v-karlsson
+## Version: 0.1.0
+## AllowLoadGameType: forever
+## SavedVariables: ForeverGameHubDB
+## IconTexture: Interface\Icons\INV_Misc_Dice_01
+
+Core\Namespace.lua
+Core\Settings.lua
+Core\Stats.lua
+Core\Protocol.lua
+Core\RollParser.lua
+Core\Compat.lua
+Core\Comm.lua
+Core\Hub.lua
+Games\DeathRoll\Session.lua
+Games\DeathRoll\DeathRoll.lua
+UI\Effects.lua
+UI\HubFrame.lua
+UI\Spectator.lua
+Games\DeathRoll\Panel.lua
+Core\Slash.lua
+Core\Init.lua
