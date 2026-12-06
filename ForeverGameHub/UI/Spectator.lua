@@ -14,11 +14,12 @@ local Util, Settings, Style = ns.Util, ns.Settings, ns.Style
 --   bar       y=-164 h=8   danger bar, inset 12 on both sides
 --   history   y=-178 h=28  roll chain, at most 2 lines
 --   wager     y=-208 h=14  who owes whom / double-or-nothing state, wagered games only (+18 card height)
---   roll      bottom 10, 180x30, players only (card is 250 high with it, 214 without)
+--   roll      bottom 10, 180x30, players only (card is 250 high with it, 214 without); its glow extends 5 px
+--             on every side, the turn glow 4 px around each player column
 --   end card  bottom 10, the loser's "Double or nothing (100g)" 170x26 at the left and "Pay now" 110x26 at the
 --             right (centred when alone), in the same slot as the Roll button, which is hidden once a game ends
 -- Collapsed: 320x30, one line of text from x=10 to the buttons on the right (a 64x20 Roll button for
--- players, then collapse/close), plus a 3 px danger bar along the bottom.
+-- players, glow 3 px, then collapse/close), plus a 3 px danger bar along the bottom.
 local Spectator = {}
 ns.Spectator = Spectator
 
@@ -29,7 +30,10 @@ Spectator.HEIGHT_COLLAPSED = 30
 Spectator.WAGER_ROW = 18
 Spectator.COLUMN_W = 120
 Spectator.CHAIN_ITEMS = 9
-Spectator.COUNTDOWN_SECONDS = 0.7
+Spectator.COUNTDOWN_SECONDS = 0.1
+Spectator.ROLL_GLOW = 5 -- outset of the Roll button glow, the same on every side (3 on the small tracker button)
+Spectator.ROLL_GLOW_SMALL = 3
+Spectator.TURN_GLOW = 4
 Spectator.SHAKE_SECONDS = 0.45
 
 local SKULL = "Interface\\TargetingFrame\\UI-TargetingFrame-Skull"
@@ -60,6 +64,78 @@ local function makeText(parent, font, justify)
     return fs
 end
 
+local WHITE = "Interface\\Buttons\\WHITE8x8"
+
+-- Fades `tex` from alpha aFrom (left/bottom) to aTo (right/top). Falls back to a flat colour when the client has
+-- neither the modern SetGradient(orientation, colorA, colorB) nor the older SetGradientAlpha.
+local function fade(tex, orientation, color, aFrom, aTo)
+    local r, g, b = color[1], color[2], color[3]
+    tex:SetTexture(WHITE)
+    call(tex, "SetBlendMode", "ADD")
+    if type(tex.SetGradient) == "function" and type(_G.CreateColor) == "function"
+        and pcall(tex.SetGradient, tex, orientation, _G.CreateColor(r, g, b, aFrom), _G.CreateColor(r, g, b, aTo)) then
+        return
+    end
+    if type(tex.SetGradientAlpha) == "function" and pcall(tex.SetGradientAlpha, tex, orientation, r, g, b, aFrom, r, g, b, aTo) then
+        return
+    end
+    call(tex, "SetVertexColor", r, g, b, (aFrom + aTo) / 2)
+end
+
+-- A glow around `target` built from plain strips instead of a stretched glow texture (whose transparent padding
+-- put the visible glow off-centre): four edges and four corners sit just outside the target's edges, all with
+-- the same outset, and fade outward. The returned frame is shown/hidden/pulsed as one; :SetOutset(n) resizes it.
+-- `fill` optionally tints the target's own area too.
+function Spectator.MakeGlow(target, outset, color, alpha, fill)
+    local glow = CreateFrame("Frame", nil, target)
+    glow.target, glow.strips = target, {}
+    -- One level below the target, so the tint never covers the button's art, a portrait or a name.
+    local level = call(target, "GetFrameLevel")
+    if type(level) == "number" and level > 0 then glow:SetFrameLevel(level - 1) end
+    local function strip(name, orientation, aFrom, aTo, p1, r1, p2, r2)
+        local t = glow:CreateTexture(nil, "OVERLAY")
+        fade(t, orientation, color, aFrom, aTo)
+        t:SetPoint(p1, target, r1)
+        t:SetPoint(p2, target, r2)
+        glow.strips[name] = t
+        return t
+    end
+    local a, c = alpha or 0.8, (alpha or 0.8) * 0.5
+    -- Edges span the target's sides; their thickness is the outset (set in SetOutset).
+    strip("top", "VERTICAL", a, 0, "BOTTOMLEFT", "TOPLEFT", "BOTTOMRIGHT", "TOPRIGHT")
+    strip("bottom", "VERTICAL", 0, a, "TOPLEFT", "BOTTOMLEFT", "TOPRIGHT", "BOTTOMRIGHT")
+    strip("left", "HORIZONTAL", 0, a, "TOPRIGHT", "TOPLEFT", "BOTTOMRIGHT", "BOTTOMLEFT")
+    strip("right", "HORIZONTAL", a, 0, "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT")
+    -- Corners: outset x outset squares touching the target's corners.
+    for _, k in ipairs({ { "topleft", "BOTTOMRIGHT", "TOPLEFT", 0, c }, { "topright", "BOTTOMLEFT", "TOPRIGHT", c, 0 },
+        { "bottomleft", "TOPRIGHT", "BOTTOMLEFT", 0, c }, { "bottomright", "TOPLEFT", "BOTTOMRIGHT", c, 0 } }) do
+        local t = glow:CreateTexture(nil, "OVERLAY")
+        fade(t, "HORIZONTAL", color, k[4], k[5])
+        t:SetPoint(k[2], target, k[3])
+        glow.strips[k[1]] = t
+    end
+    if fill then
+        glow.fill = glow:CreateTexture(nil, "BACKGROUND")
+        glow.fill:SetAllPoints(target)
+        glow.fill:SetColorTexture(color[1], color[2], color[3], fill)
+    end
+    function glow:SetOutset(n)
+        self.outset = n
+        self:ClearAllPoints()
+        self:SetPoint("TOPLEFT", target, "TOPLEFT", -n, n)
+        self:SetPoint("BOTTOMRIGHT", target, "BOTTOMRIGHT", n, -n)
+        local s = self.strips
+        s.top:SetHeight(n)
+        s.bottom:SetHeight(n)
+        s.left:SetWidth(n)
+        s.right:SetWidth(n)
+        for _, k in ipairs({ "topleft", "topright", "bottomleft", "bottomright" }) do s[k]:SetSize(n, n) end
+    end
+    glow:SetOutset(outset)
+    glow:Hide()
+    return glow
+end
+
 -- Unit token for a player's portrait: you, a group member, or your target.
 function Spectator.UnitFor(name)
     if not name then return nil end
@@ -79,10 +155,7 @@ local function buildColumn(parent, side)
     else
         col:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -10, -30)
     end
-    col.glow = col:CreateTexture(nil, "BACKGROUND")
-    col.glow:SetAllPoints()
-    col.glow:SetColorTexture(GOLD[1], GOLD[2], GOLD[3], 0.22)
-    col.glow:Hide()
+    col.glow = Spectator.MakeGlow(col, Spectator.TURN_GLOW, GOLD, 0.6, 0.16)
     col.glowAnim = col.glow:CreateAnimationGroup()
     call(col.glowAnim, "SetLooping", "BOUNCE")
     local a = col.glowAnim:CreateAnimation("Alpha")
@@ -236,12 +309,8 @@ function Spectator:Build()
         local _, err = ns.DeathRoll:Roll()
         if err then ns.Print(err) end
     end)
-    roll.glow = roll:CreateTexture(nil, "OVERLAY")
-    roll.glow:SetPoint("TOPLEFT", roll, "TOPLEFT", -6, 6)
-    roll.glow:SetPoint("BOTTOMRIGHT", roll, "BOTTOMRIGHT", 6, -6)
-    roll.glow:SetTexture("Interface\\Buttons\\UI-Panel-Button-Glow")
-    call(roll.glow, "SetBlendMode", "ADD")
-    roll.glow:Hide()
+    -- Anchored to the button frame (the template's art fills it), not to its text.
+    roll.glow = Spectator.MakeGlow(roll, Spectator.ROLL_GLOW, GOLD, 0.9)
     roll.pulse = roll.glow:CreateAnimationGroup()
     call(roll.pulse, "SetLooping", "BOUNCE")
     local p = roll.pulse:CreateAnimation("Alpha")
@@ -487,6 +556,7 @@ function Spectator:Update()
         local roll = f.rollButton
         roll:ClearAllPoints()
         roll:SetSize(64, 20)
+        roll.glow:SetOutset(self.ROLL_GLOW_SMALL)
         roll:SetPoint("RIGHT", f.collapseButton, "LEFT", -4, 0)
         self:UpdateRollButton(s, player, true)
         f.slimText:ClearAllPoints()
@@ -513,6 +583,7 @@ function Spectator:Update()
         f.history:SetText(Style.FormatChain(s.limit, s.rolls, self.CHAIN_ITEMS))
         f.rollButton:ClearAllPoints()
         f.rollButton:SetSize(180, 30)
+        f.rollButton.glow:SetOutset(self.ROLL_GLOW)
         f.rollButton:SetPoint("BOTTOM", f.body, "BOTTOM", 0, 10)
         self:UpdateRollButton(s, player)
     end
