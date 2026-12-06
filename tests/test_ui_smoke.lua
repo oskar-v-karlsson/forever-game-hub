@@ -44,6 +44,13 @@ local methods = {
     SetMaxLines = function(self, v) self._maxLines = v end,
     SetWordWrap = function(self, v) self._wordWrap = v end,
     GetPoint = function() return "CENTER", nil, "CENTER", 0, 0 end,
+    SetPoint = function(self, point, rel, relPoint, x, y)
+        if type(rawget(self, "_points")) ~= "table" then rawset(self, "_points", {}) end
+        self._points[point] = { rel = rel, relPoint = relPoint, x = x or 0, y = y or 0 }
+    end,
+    ClearAllPoints = function(self) self._points = {} end,
+    SetWidth = function(self, v) self._width = v end,
+    SetSize = function(self, w, h) self._width, self._height = w, h end,
     Play = function(self) self._playing = true end,
     Stop = function(self) self._playing = false end,
     IsPlaying = function(self) return self._playing or false end,
@@ -72,6 +79,32 @@ local function inside(w, ancestor)
         w = rawget(w, "_parent")
     end
     return false
+end
+
+-- A glow must extend the same distance past every edge of `target`, and its strips must hug the target.
+local function assertSymmetricGlow(glow, target, outset, label)
+    local p = glow._points
+    H.ok(p and p.TOPLEFT and p.BOTTOMRIGHT, label .. ": glow anchored")
+    for _, c in ipairs({ { "TOPLEFT", -1, 1 }, { "BOTTOMRIGHT", 1, -1 } }) do
+        local a = p[c[1]]
+        H.eq(a.rel, target, label .. ": anchored to the button itself")
+        H.eq(a.relPoint, c[1], label)
+        H.eq(a.x, c[2] * outset, label .. " " .. c[1] .. " x")
+        H.eq(a.y, c[3] * outset, label .. " " .. c[1] .. " y")
+    end
+    H.eq(glow.outset, outset, label)
+    local st = glow.strips
+    H.eq(st.top._height, outset, label)
+    H.eq(st.bottom._height, outset, label)
+    H.eq(st.left._width, outset, label)
+    H.eq(st.right._width, outset, label)
+    for _, k in ipairs({ "top", "bottom", "left", "right", "topleft", "topright", "bottomleft", "bottomright" }) do
+        for _, a in pairs(st[k]._points) do H.eq(a.rel, target, label .. ": " .. k .. " strip anchored to the button") end
+    end
+    for _, k in ipairs({ "topleft", "topright", "bottomleft", "bottomright" }) do
+        H.eq(st[k]._width, outset, label)
+        H.eq(st[k]._height, outset, label)
+    end
 end
 
 -- Loads the full TOC against the mocked API with `overrides` on top of the default globals, then runs fn.
@@ -301,11 +334,19 @@ H.test("duel card: spectator, host, guest, collapsed and end states with long tw
         H.ok(visible(b) and b._enabled, "roll button enabled on your turn")
         H.eq(b:GetText(), "ROLL 1-123456")
         H.ok(b.glow._shown and b.pulse._playing, "glowing and pulsing")
+        assertSymmetricGlow(b.glow, b, Sp.ROLL_GLOW, "roll button")
+        assertSymmetricGlow(f.left.glow, f.left, Sp.TURN_GLOW, "turn glow")
+        assertSymmetricGlow(f.right.glow, f.right, Sp.TURN_GLOW, "turn glow")
         b._scripts.OnClick(b)
         H.eq(env.rolls[1][1], 1)
         H.eq(env.rolls[1][2], 123456)
         roll("Cyrian Hollowlight", 4000, 123456)
         H.ok(Sp.countdown and Sp.countdown.from == 123456 and Sp.countdown.to == 4000, "counts down from the old max")
+        f._scripts.OnUpdate(f, 0.05)
+        H.ok(Sp.countdown and f.max:GetText() ~= "4000", "still counting halfway")
+        f._scripts.OnUpdate(f, 0.05)
+        H.eq(Sp.countdown, nil, "the count-down finishes within 0.1s")
+        H.eq(f.max:GetText(), "4000", "and lands exactly on the roll")
         H.ok(Sp.shake, "4000 of 123456 is a low roll")
         H.ok(visible(b) and not b._enabled and b._alpha == 0.5, "dimmed on the opponent's turn")
         H.ok(not b.glow._shown and not b.pulse._playing)
@@ -315,7 +356,9 @@ H.test("duel card: spectator, host, guest, collapsed and end states with long tw
         SlashCmdList.FOREVERGAMEHUB("set compactSpectator on")
         H.ok(visible(f.slim) and visible(b) and not b._enabled, "collapsed tracker keeps a small roll button")
         H.eq(b:GetText(), "Roll")
+        assertSymmetricGlow(b.glow, b, Sp.ROLL_GLOW_SMALL, "small roll button")
         SlashCmdList.FOREVERGAMEHUB("set compactSpectator off")
+        assertSymmetricGlow(b.glow, b, Sp.ROLL_GLOW, "roll button after expanding")
 
         -- The roll button lives only in the popup: the hub window has none.
         SlashCmdList.FOREVERGAMEHUB("")

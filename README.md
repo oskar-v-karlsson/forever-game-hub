@@ -27,7 +27,7 @@ If your opponent doesn't have the addon, use a **manual game** (`/fgh manual <na
 Both players and party/raid spectators with the addon get a movable popup for the current game:
 
 - **Face-off:** both players' portraits and names, with "VS" between them. The player whose turn it is glows.
-- **The current max** is a big number in the middle. On each roll it counts down from the old max to the new one. Its colour runs from green through yellow to red as the range shrinks, on a log scale relative to the starting number. The bar below uses the same colour.
+- **The current max** is a big number in the middle. On each roll it quickly counts down (0.1 s) from the old max to the new one. Its colour runs from green through yellow to red as the range shrinks, on a log scale relative to the starting number. The bar below uses the same colour.
 - **Roll history** is a chain like `1000 > 523 > 88 > 12 > 1`, coloured the same way. Long games keep the start and the latest rolls (`1000 > ... > 88 > 12 > 1`). A `*` marks an unverified roll.
 - **Roll button:** players get a big **ROLL 1-N** button. It glows and pulses on your turn and is dimmed otherwise. Spectators don't get one, and the hub window has none.
 - **Low rolls** (10 or less, or 5% of the range or less) flash the screen and shake the popup. The camera is never touched.
