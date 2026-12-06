@@ -12,6 +12,7 @@ Settings.defaults = {
     compactSpectator = false,
     defaultLimit = 1000,
     inviteTimeout = 60,
+    acceptTimeout = 20, -- seconds a guest waits for the host to confirm an acceptance
     peerGrace = 3,
 }
 

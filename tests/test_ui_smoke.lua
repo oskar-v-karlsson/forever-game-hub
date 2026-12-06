@@ -90,6 +90,8 @@ H.test("full addon loads and runs a game through real events with UI enabled", f
         local fire = function(...) eventFrame._scripts.OnEvent(eventFrame, ...) end
         fire("ADDON_LOADED", "ForeverGameHub")
         H.ok(type(ForeverGameHubDB) == "table", "saved variables initialized")
+        H.ok(type(ForeverGameHubCharDB) == "table" and ForeverGameHubCharDB.stats, "stats live in per-character saved variables")
+        H.eq(ForeverGameHubDB.stats, nil)
         fire("PLAYER_LOGIN")
         H.ok(ns.Comm.available)
         H.ok(H.contains(printed, "not WoW Forever"), "compat warning shown without GetBuildInfo")
@@ -109,8 +111,10 @@ H.test("full addon loads and runs a game through real events with UI enabled", f
         H.ok(#sounds >= 1, "invite sound played")
         StaticPopupDialogs.FOREVERGAMEHUB_DEATHROLL_INVITE.OnAccept(nil, popups[1].data)
         local s = ns.DeathRoll.sessions.g1
-        H.eq(s.status, "active")
+        H.eq(s.status, "accepting", "waits for Alice to confirm")
         H.ok(popups.hidden, "invite popup closed after accepting")
+        fire("CHAT_MSG_ADDON", P.PREFIX, P.Encode("DR", "STA", "g1"), "PARTY", "Alice")
+        H.eq(s.status, "active")
         H.ok(ns.Spectator.frame and ns.Spectator.frame:IsShown(), "tracker shown")
 
         fire("CHAT_MSG_SYSTEM", "Alice rolls 5 (1-20)")
@@ -131,6 +135,6 @@ H.test("full addon loads and runs a game through real events with UI enabled", f
         H.ok(not ns.Spectator.frame:IsShown())
     end)
     for k in pairs(globals) do _G[k] = saved[k] end
-    ForeverGameHubDB, SLASH_FOREVERGAMEHUB1, SLASH_FOREVERGAMEHUB2 = nil, nil, nil
+    ForeverGameHubDB, ForeverGameHubCharDB, SLASH_FOREVERGAMEHUB1, SLASH_FOREVERGAMEHUB2 = nil, nil, nil
     if not ok then error(err, 0) end
 end)

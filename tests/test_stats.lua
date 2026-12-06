@@ -90,3 +90,18 @@ H.test("reset wipes stats in place", function()
     H.eq(db.games, 0)
     H.eq(#db.history, 0)
 end)
+
+H.test("stats are stored per character and reset only that character", function()
+    local account = { stats = { wins = 9 } }
+    local ns1 = H.NewClient("Alice")
+    local saved, char1 = ns1.InitDB(account, {})
+    H.eq(saved.stats, nil, "legacy account-wide stats are not reused")
+    H.eq(ns1.stats.db.wins, 0)
+    ns1.stats.db.wins = 3
+    local ns2 = H.NewClient("Alt")
+    local _, char2 = ns2.InitDB(account, { stats = { wins = 2 } })
+    H.eq(ns2.stats.db.wins, 2)
+    ns2.stats:Reset()
+    H.eq(char2.stats.wins, 0)
+    H.eq(char1.stats.wins, 3, "other characters are untouched")
+end)

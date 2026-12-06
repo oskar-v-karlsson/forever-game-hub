@@ -42,7 +42,7 @@ Each of these can be turned off (see Settings below).
 | `/fgh set <option> on\|off` | Change a setting |
 | `/fgh settings` | Show current settings |
 | `/fgh status` | Compatibility and messaging diagnostics |
-| `/fgh resetstats confirm` | Wipe your local stats |
+| `/fgh resetstats confirm` | Wipe this character's stats |
 | `/fgh help` | Show help |
 
 ### Settings
@@ -62,10 +62,13 @@ The same settings are in the hub's Settings tab.
 
 - **Blizzard's `/roll` is the only source of outcomes.** The addon never generates or picks numbers. The Roll button just calls the client's `RandomRoll(1, N)`.
 - Each client reads roll results from `CHAT_MSG_SYSTEM`. It parses them with the client's own localized `RANDOM_ROLL_RESULT` format string, so this works in any language and doesn't depend on English text.
-- Addon messages (prefix `FGHub`) only coordinate the game: challenges, accept/decline/cancel, and "I saw this roll" reports. Messages from anyone who isn't playing that game are ignored.
+- Addon messages (prefix `FGHub`) only coordinate the game: challenges, accept/decline/cancel, and "I saw this roll" reports. Messages from anyone who isn't playing that game are ignored, and players can only report their own rolls (in manual games the host also reports the guest's). Your client never accepts a report about your own rolls.
+- After you accept a challenge, the game starts only once the challenger confirms. If that confirmation doesn't arrive, the acceptance is resent once and then the game is called off cleanly.
+- A `/roll` your client sees before it knows about the game (for example, before the start confirmation arrives) is held for up to 60 seconds and applied once the game catches up. It always takes priority over a reported value.
 - Sometimes a client can't see a roll, for example because the player is out of range, missed the invite, or the game is hiding system text. In that case a player's addon report is held for a short grace period and then applied, marked **unverified**.
   - A later matching `/roll` result confirms or corrects the report.
   - Unverified games are labelled in the UI, in chat and in stats.
+  - A result that depends on an unconfirmed report is saved to stats only once it can no longer be corrected (30 seconds).
 - Messaging problems are handled explicitly:
   - throttled, restricted or failed sends
   - malformed, duplicate or late messages
@@ -131,5 +134,6 @@ The tests cover:
   - the exact `SendAddonMessage` result values
   - sound IDs
   - StaticPopup behaviour
-- Stats are local to each character and only count games your client saw end.
+- Stats are saved per character (`ForeverGameHubCharDB`) and only count games your client saw end. Settings are account-wide.
+- The game tracker drops a spectated game when either player leaves your group, or after 5 minutes without activity.
 - Players outside your group are messaged by whisper, which may not reach every realm or faction. Spectating only works within your party or raid.

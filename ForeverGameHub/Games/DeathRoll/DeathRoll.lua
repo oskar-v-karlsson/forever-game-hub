@@ -6,14 +6,20 @@ local DR = {
     name = "Death Roll",
     description = "Take turns rolling 1-N. Your roll becomes the next N. Whoever rolls a 1 loses.",
     sessions = {},
+    buffer = {}, -- Blizzard rolls seen before any session could claim them
 }
 ns.DeathRoll = DR
 
-local MSG = { INVITE = "INV", ACCEPT = "ACC", DECLINE = "DEC", CANCEL = "CAN", ROLL = "ROL" }
+local MSG = { INVITE = "INV", ACCEPT = "ACC", START = "STA", DECLINE = "DEC", CANCEL = "CAN", ROLL = "ROL" }
 DR.MSG = MSG
 
 local MAX_SESSIONS = 20
 local RECENT_SECONDS = 20
+local BUFFER_SECONDS = 60 -- how long an unclaimed /roll may wait for session metadata
+local BUFFER_MAX = 30
+local ACCEPT_RETRY = 5 -- resend an unconfirmed acceptance once after this many seconds
+local SPECTATOR_IDLE = 300 -- drop a spectated game with no activity for this long
+DR.BUFFER_SECONDS, DR.SPECTATOR_IDLE = BUFFER_SECONDS, SPECTATOR_IDLE
 
 local function me() return ns.PlayerName() end
 local function short(name) return Util.ShortName(name) end
@@ -37,6 +43,10 @@ function DR:MyGame()
     for _, s in pairs(self.sessions) do
         if s:IsOpen() and s:IsParticipant(player) then return s end
     end
+end
+
+function DR:Remove(s)
+    if self.sessions[s.id] == s then self.sessions[s.id] = nil end
 end
 
 function DR:PendingInvite()
@@ -88,6 +98,8 @@ function DR.DescribeStatus(s, player)
         else
             lines[1] = string.format("%s challenged %s (1-%d).", host, guest, s.limit)
         end
+    elseif s.status == "accepting" then
+        lines[1] = string.format("Accepted. Waiting for %s to confirm the start...", host)
     elseif s.status == "active" then
         local roller = s:CurrentRoller()
         if Util.SameName(roller, player) then
@@ -109,7 +121,7 @@ function DR.DescribeStatus(s, player)
     elseif s.status == "cancelled" then
         lines[1] = "Game cancelled."
     elseif s.status == "expired" then
-        lines[1] = "Challenge expired."
+        lines[1] = s.reason == "noconfirm" and string.format("%s never confirmed the start.", host) or "Challenge expired."
     end
     if s.manual then lines[#lines + 1] = "Manual game: the opponent rolls with /roll." end
     if not s:IsVerified() then
@@ -136,15 +148,25 @@ function DR:Announce(kind, s, extra)
     elseif kind == "started" then
         text = isHost and string.format("Manual Death Roll vs %s (1-%d). You roll first: /roll %d", opp, s.limit, s.limit)
             or string.format("%s started a Death Roll with you (1-%d). They roll first.", opp, s.limit)
+    elseif kind == "accepting" then
+        text = string.format("Accepted. Waiting for %s to confirm...", opp)
     elseif kind == "accepted" then
         text = isHost and string.format("%s accepted! Your roll: /roll %d (or press Roll).", opp, s.limit)
-            or string.format("Accepted. %s rolls first.", opp)
+            or string.format("%s confirmed. They roll first.", opp)
     elseif kind == "declined" then
         text = isHost and string.format("%s declined%s.", opp, extra == "busy" and " (already in a game)" or "") or nil
     elseif kind == "cancelled" then
-        text = string.format("Death Roll vs %s was cancelled.", opp)
+        if extra == "expired" then
+            text = string.format("The challenge from %s had already expired.", opp)
+        else
+            text = string.format("Death Roll vs %s was cancelled.", opp)
+        end
     elseif kind == "expired" then
-        text = isHost and string.format("%s didn't answer in time.", opp) or string.format("The challenge from %s expired.", opp)
+        if s.reason == "noconfirm" then
+            text = string.format("%s never confirmed the start, so the game was called off.", opp)
+        else
+            text = isHost and string.format("%s didn't answer in time.", opp) or string.format("The challenge from %s expired.", opp)
+        end
     elseif kind == "rolled" then
         if Util.SameName(s:CurrentRoller(), player) then text = string.format("Your turn: /roll %d", s.max) end
     elseif kind == "finished" then
@@ -203,9 +225,10 @@ function DR:Accept(id)
     if not s or s.status ~= "invited" or not Util.SameName(s.guest, player) then return nil, "You have no pending challenge." end
     local current = self:MyGame()
     if current and current ~= s then return nil, "Finish your current game first." end
-    s:Accept(ns.Now())
+    -- Stay "accepting" until the host confirms, so a lost or late acceptance can't strand us in a game.
+    s:BeginAccept(ns.Now())
     send(MSG.ACCEPT, s, s.host, s.id)
-    self:Emit("accepted", s)
+    self:Emit("accepting", s)
     return s
 end
 
@@ -249,10 +272,18 @@ end
 
 -- Roll results and network ------------------------------------------------------------------
 
+-- Stats are saved once a finished result can no longer be corrected by a late /roll.
+function DR:RecordIfFinal(s, now)
+    if s.status ~= "finished" or s.recorded or not ns.stats then return end
+    local player = me()
+    if not s:IsParticipant(player) or s:IsProvisional(now or ns.Now()) then return end
+    s.recorded = true
+    ns.stats:Record(s, player, ns.ServerTime())
+end
+
 function DR:AfterRoll(s)
     if s.status == "finished" then
-        local player = me()
-        if s:IsParticipant(player) and ns.stats then ns.stats:Record(s, player, ns.ServerTime()) end
+        self:RecordIfFinal(s)
         self:Emit("finished", s)
     else
         self:Emit("rolled", s)
@@ -268,35 +299,176 @@ function DR:ReportRoll(s, r)
     send(MSG.ROLL, s, s:Opponent(player), s.id, s.host, s.guest, s.limit, r.step, r.roller, r.value, r.max, s.manual and "m" or "i")
 end
 
+-- Buffered Blizzard rolls -------------------------------------------------------------
+
+function DR:BufferRoll(name, value, lo, hi, now)
+    local buf = self.buffer
+    buf[#buf + 1] = { name = name, value = value, lo = lo, hi = hi, at = now }
+    while #buf > BUFFER_MAX do table.remove(buf, 1) end
+end
+
+function DR:PruneBuffer(now)
+    local buf = self.buffer
+    for i = #buf, 1, -1 do
+        if now - buf[i].at > BUFFER_SECONDS then table.remove(buf, i) end
+    end
+end
+
+-- Removes and returns the oldest locally seen roll by `name` over 1-max made at or after `since`.
+function DR:TakeBuffered(name, max, since)
+    for i, r in ipairs(self.buffer) do
+        if Util.SameName(r.name, name) and r.lo == 1 and r.hi == max and r.at >= (since or 0) then
+            table.remove(self.buffer, i)
+            return r.value
+        end
+    end
+end
+
+-- Applies buffered rolls that the session can now place (after it starts or resyncs).
+function DR:Reconcile(s)
+    while s.status == "active" do
+        local value = self:TakeBuffered(s:CurrentRoller(), s.max, s.bufferSince or s.createdAt)
+        if not value then return end
+        if s:ApplyRoll(s:CurrentRoller(), value, 1, s.max, "system", ns.Now()) ~= "applied" then return end
+        self:ReportRoll(s, s:LastRoll())
+        self:AfterRoll(s)
+    end
+end
+
 function DR:OnSystemRoll(name, value, lo, hi)
     local now, player = ns.Now(), me()
+    local claimed = false
     for _, s in pairs(self.sessions) do
         if (s.status == "active" or s.status == "finished") and s:IsParticipant(name) then
             local result, reason = s:ApplyRoll(name, value, lo, hi, "system", now)
             if result == "applied" or result == "corrected" then
+                claimed = true
+                if result == "corrected" then s.recorded = nil end
                 self:ReportRoll(s, s:LastRoll())
                 self:AfterRoll(s)
             elseif result == "confirmed" then
+                claimed = true
+                self:RecordIfFinal(s, now)
                 ns.Fire("DEATHROLL", "updated", s)
             elseif reason == "wrong_range" and Util.SameName(name, player) and Util.SameName(s:CurrentRoller(), player) then
                 ns.Print(string.format("That roll didn't count. Roll 1-%d.", s.max))
             end
         end
     end
+    if not claimed then self:BufferRoll(name, value, lo, hi, now) end
+end
+
+-- Spectated games disappear when either player is no longer in our group or the game goes quiet.
+function DR:PruneSpectated(now)
+    local player, changed = me(), false
+    for id, s in pairs(self.sessions) do
+        if not s:IsParticipant(player) then
+            local gone = not (ns.Comm.InMyGroup(s.host) and ns.Comm.InMyGroup(s.guest))
+            local idle = s:IsOpen() and now - s.updatedAt > SPECTATOR_IDLE
+            if gone or idle then
+                self.sessions[id] = nil
+                changed = true
+            end
+        end
+    end
+    if changed then ns.Fire("DEATHROLL", "removed") end
 end
 
 function DR:OnTick(now)
+    local timeout, ackTimeout = setting("inviteTimeout"), setting("acceptTimeout")
     for _, s in pairs(self.sessions) do
-        if s.status == "invited" and s:Expire(now, setting("inviteTimeout")) then
+        if (s.status == "invited" or s.status == "accepting") and s:Expire(now, timeout, ackTimeout) then
+            if s.reason == "noconfirm" then send(MSG.CANCEL, s, s.host, s.id, "noconfirm") end
             self:Emit("expired", s)
+        elseif s.status == "accepting" and not s.acceptRetried and now - (s.acceptAt or now) >= ACCEPT_RETRY then
+            s.acceptRetried = true
+            send(MSG.ACCEPT, s, s.host, s.id)
         elseif s.pending then
             local result = s:Tick(now, setting("peerGrace"))
-            if result == "applied" then self:AfterRoll(s) end
+            if result == "applied" then
+                self:AfterRoll(s)
+                self:Reconcile(s)
+            end
+        elseif s.status == "finished" and not s.recorded then
+            self:RecordIfFinal(s, now)
         end
     end
+    self:PruneBuffer(now)
+    self:PruneSpectated(now)
 end
 
+ns.On("GROUP_CHANGED", function() DR:PruneSpectated(ns.Now()) end)
+
 local function name(v) return Util.NormalizeName(v, ns.PlayerRealm()) end
+
+-- Spectator-only sessions are only created from group traffic about two members of our group.
+local function canSpectate(host, guest, channel)
+    return channel ~= "WHISPER" and ns.Comm.InMyGroup(host) and ns.Comm.InMyGroup(guest)
+end
+
+function DR:Start(s, now)
+    if not s:Accept(now) then return false end
+    self:Emit("accepted", s)
+    self:Reconcile(s)
+    return true
+end
+
+function DR:OnRollReport(a, sender, channel, now, player)
+    local id, host, guest = a[1], name(a[2]), name(a[3])
+    local limit, step, roller, value, max, mode = a[4], a[5], name(a[6]), a[7], a[8], a[9]
+    if not id or not host or not guest or not roller then return end
+    -- Players only report their own rolls; in manual games the host also reports the guest's.
+    local manualHostReport = mode == "m" and Util.SameName(sender, host) and Util.SameName(roller, guest)
+    if not Util.SameName(sender, roller) and not manualHostReport then return end
+    if not Util.SameName(sender, host) and not Util.SameName(sender, guest) then return end
+    -- Our own rolls are always visible to us; never take someone else's word for them.
+    if Util.SameName(roller, player) then return end
+
+    local s = self.sessions[id]
+    local isPlayer = Util.SameName(guest, player) or Util.SameName(host, player)
+    if not s then
+        -- A game we play in only starts through an invite we accepted; never from a roll report.
+        if isPlayer or not canSpectate(host, guest, channel) then return end
+        -- Missed the invite (late spectator, reload): bootstrap from the report.
+        s = Session.New({
+            id = id, host = host, guest = guest, limit = limit, now = now, manual = mode == "m",
+            status = "active", role = "spectator",
+        })
+        if not s then return end
+        s.bufferSince = now - BUFFER_SECONDS
+        self:Store(s)
+    elseif not (Util.SameName(s.host, host) and Util.SameName(s.guest, guest)) then
+        return
+    end
+    if s.status == "invited" then
+        if Util.SameName(s.guest, player) then return end -- we never accepted
+        s:Accept(now)
+    elseif s.status == "accepting" then
+        if not Util.SameName(sender, s.host) then return end
+        self:Start(s, now) -- the host's first roll doubles as the start confirmation
+    end
+
+    local step_, max_ = Util.ToInt(step, 1), Util.ToInt(max, 1)
+    -- Prefer a roll this client saw itself over the reported value.
+    if step_ == s.step + 1 and s.status == "active" and Util.SameName(s:CurrentRoller(), roller) and max_ == s.max then
+        local seen = self:TakeBuffered(roller, max_, s.bufferSince or s.createdAt)
+        if seen and s:ApplyRoll(roller, seen, 1, max_, "system", now) == "applied" then
+            self:AfterRoll(s)
+            self:Reconcile(s)
+            return
+        end
+    end
+    local result = s:ReportPeerRoll(step, roller, value, max, now)
+    if result == "gap" then
+        local seen = max_ and self:TakeBuffered(roller, max_, s.bufferSince or s.createdAt)
+        if s:Resync(step, roller, seen or value, max, now, seen and "system") == "resynced" then
+            self:AfterRoll(s)
+            self:Reconcile(s)
+        end
+    elseif result == "pending" then
+        ns.Fire("DEATHROLL", "updated", s)
+    end
+end
 
 function DR:OnMessage(msg, sender, channel)
     local a, t, now, player = msg.args, msg.type, ns.Now(), me()
@@ -308,6 +480,7 @@ function DR:OnMessage(msg, sender, channel)
         if self.sessions[id] then return end -- duplicate delivery
         local manual = mode == "m"
         local isGuest = Util.SameName(guest, player)
+        if not isGuest and not canSpectate(host, guest, channel) then return end
         local s = Session.New({
             id = id, host = host, guest = guest, limit = limit, now = now, manual = manual,
             status = manual and "active" or "invited", role = isGuest and "guest" or "spectator",
@@ -321,40 +494,34 @@ function DR:OnMessage(msg, sender, channel)
         end
         self:Store(s)
         self:Emit(s.status == "active" and "started" or "invited", s)
+        if s.status == "active" then self:Reconcile(s) end
         return
     end
 
-    if t == MSG.ROLL then
-        local id, host, guest = a[1], name(a[2]), name(a[3])
-        local limit, step, roller, value, max, mode = a[4], a[5], name(a[6]), a[7], a[8], a[9]
-        if not id or not host or not guest then return end
-        if not Util.SameName(sender, host) and not Util.SameName(sender, guest) then return end
-        local s = self.sessions[id]
-        if not s then
-            -- Missed the invite (late spectator, reload): bootstrap from the report.
-            s = Session.New({
-                id = id, host = host, guest = guest, limit = limit, now = now, manual = mode == "m", status = "active",
-                role = (Util.SameName(guest, player) or Util.SameName(host, player)) and "player" or "spectator",
-            })
-            if not s then return end
-            self:Store(s)
-        elseif not (Util.SameName(s.host, host) and Util.SameName(s.guest, guest)) then
-            return
-        end
-        if s.status == "invited" then s:Accept(now) end
-        local result = s:ReportPeerRoll(step, roller, value, max, now)
-        if result == "gap" then
-            if s:Resync(step, roller, value, max, now) == "resynced" then self:AfterRoll(s) end
-        elseif result == "pending" then
-            ns.Fire("DEATHROLL", "updated", s)
-        end
-        return
-    end
+    if t == MSG.ROLL then return self:OnRollReport(a, sender, channel, now, player) end
 
     local s = self.sessions[a[1] or ""]
     if not s then return end
+    local amHost = Util.SameName(s.host, player)
     if t == MSG.ACCEPT then
-        if Util.SameName(sender, s.guest) and s:Accept(now) then self:Emit("accepted", s) end
+        if not Util.SameName(sender, s.guest) then return end
+        if amHost then
+            if s.status == "invited" then
+                s:Accept(now)
+                send(MSG.START, s, s.guest, s.id)
+                self:Emit("accepted", s)
+            elseif s.status == "active" and s.step == 0 then
+                send(MSG.START, s, s.guest, s.id) -- our confirmation was probably lost
+            elseif s.status == "expired" or s.status == "cancelled" then
+                send(MSG.CANCEL, s, s.guest, s.id, s.status == "expired" and "expired" or "cancelled")
+            end
+        elseif s.status == "invited" and s.role == "spectator" then
+            self:Start(s, now)
+        end
+    elseif t == MSG.START then
+        if Util.SameName(sender, s.host) and (s.status == "accepting" or (s.status == "invited" and s.role == "spectator")) then
+            self:Start(s, now)
+        end
     elseif t == MSG.DECLINE then
         if Util.SameName(sender, s.guest) and s:Decline(now, a[2]) then self:Emit("declined", s, a[2]) end
     elseif t == MSG.CANCEL then

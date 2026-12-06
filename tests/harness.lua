@@ -63,7 +63,7 @@ function H.NewClient(player, opts)
     ns.Print = function(msg) ns.printed[#ns.printed + 1] = tostring(msg) end
     ns.events = {}
     ns.On("DEATHROLL", function(kind, s) ns.events[#ns.events + 1] = kind end)
-    ns.InitDB({})
+    ns.InitDB({}, {})
     ns.Comm.available = true
     return ns
 end

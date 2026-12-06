@@ -232,3 +232,191 @@ H.test("duplicate deliveries don't double-apply", function()
     H.eq(bs.step, 1)
     H.eq(bs.pending, nil)
 end)
+
+local function rol(c, from, channel, ...)
+    local P = c.Protocol
+    c.Comm:OnAddonMessage(P.PREFIX, assert(P.Encode("DR", "ROL", ...)), channel or "PARTY", from)
+end
+
+local function fromPlayer(c)
+    return function(m) return m.from == c end
+end
+
+H.test("a lost acceptance is retried once, then the guest is released", function()
+    local net, alice, bob = party("Alice", "Bob")
+    local s = assert(alice.DeathRoll:Challenge("Bob", 100))
+    net:Deliver()
+    bob.DeathRoll:Accept()
+    local bs = bob.DeathRoll.sessions[s.id]
+    H.eq(bs.status, "accepting")
+    H.ok(H.contains({ bob.DeathRoll.DescribeStatus(bs, bob.PlayerName()) }, "Waiting for Alice to confirm"))
+    net:Deliver(fromPlayer(bob)) -- every message from Bob is lost
+    net:Tick(5)
+    H.eq(#net.outbox, 1, "acceptance resent")
+    net:Deliver(fromPlayer(bob))
+    net:Tick(bob.Settings.Get("acceptTimeout"))
+    H.eq(bs.status, "expired")
+    H.eq(bs.reason, "noconfirm")
+    H.eq(bob.DeathRoll:MyGame(), nil, "guest is free to play again")
+    H.ok(H.contains(bob.printed, "never confirmed the start"))
+end)
+
+H.test("an acceptance arriving after the invite expired closes the guest's game", function()
+    local net, alice, bob = party("Alice", "Bob")
+    local s = assert(alice.DeathRoll:Challenge("Bob", 100))
+    net:Deliver()
+    bob.DeathRoll:Accept()
+    local held = net.outbox
+    net.outbox = {}
+    net.clock.t = net.clock.t + alice.Settings.Get("inviteTimeout")
+    alice.Hub:Tick(alice.Now())
+    H.eq(alice.DeathRoll.sessions[s.id].status, "expired")
+    net.outbox = held
+    net:Deliver()
+    H.eq(bob.DeathRoll.sessions[s.id].status, "cancelled")
+    H.eq(bob.DeathRoll:MyGame(), nil)
+    H.ok(H.contains(bob.printed, "had already expired"))
+end)
+
+H.test("a roll seen before the start confirmation is kept and beats the reported value", function()
+    local net, alice, bob = party("Alice", "Bob")
+    local s = assert(alice.DeathRoll:Challenge("Bob", 100))
+    net:Deliver()
+    bob.DeathRoll:Accept()
+    net:Deliver(function(m) return m.payload:find("STA", 1, true) ~= nil end) -- the confirmation is lost
+    local bs = bob.DeathRoll.sessions[s.id]
+    H.eq(bs.status, "accepting")
+    H.eq(alice.DeathRoll.sessions[s.id].status, "active")
+    net:Roll("Alice", 42, 100) -- Bob's client sees it before it knows the game started
+    H.eq(bs.step, 0)
+    -- Alice's report (claiming a different value) arrives and starts the game for Bob.
+    net.outbox = {}
+    rol(bob, "Alice", "PARTY", s.id, "Alice-Realm", "Bob-Realm", 100, 1, "Alice-Realm", 7, 100, "i")
+    H.eq(bs.status, "active")
+    H.eq(bs.step, 1)
+    H.eq(bs.max, 42, "the locally seen /roll wins")
+    H.ok(bs:IsVerified())
+end)
+
+H.test("a late spectator applies rolls it saw itself while resyncing", function()
+    local net, alice, bob, cara = party("Alice", "Bob", "Cara")
+    local s = assert(alice.DeathRoll:Challenge("Bob", 1000))
+    net:Deliver(function(m, c) return c == cara end) -- Cara misses all metadata
+    bob.DeathRoll:Accept()
+    net:Deliver(function(m, c) return c == cara end)
+    net:Roll("Alice", 500, 1000)
+    net:Deliver(function(m, c) return c == cara end)
+    net:Roll("Bob", 200, 500)
+    net:Deliver()
+    local cs = cara.DeathRoll.sessions[s.id]
+    H.ok(cs, "bootstrapped from Bob's report")
+    H.eq(cs.step, 2)
+    H.eq(cs.max, 200)
+    H.eq(cs:LastRoll().source, "system", "Bob's roll was seen locally")
+    H.ok(cs.resynced, "the missed first step stays unverified")
+    net:Roll("Alice", 20, 200)
+    H.eq(cs.step, 3, "the buffered first roll was not re-used")
+end)
+
+H.test("stats wait until a reported finish can no longer be corrected", function()
+    local net, alice, bob = party("Alice", "Bob")
+    local s = assert(alice.DeathRoll:Challenge("Bob", 100))
+    net:Deliver()
+    bob.DeathRoll:Accept()
+    net:Deliver()
+    -- Bob's client misses Alice's real roll and only hears a report of a 1.
+    rol(bob, "Alice", "PARTY", s.id, "Alice-Realm", "Bob-Realm", 100, 1, "Alice-Realm", 1, 100, "i")
+    net:Tick(bob.Settings.Get("peerGrace"))
+    local bs = bob.DeathRoll.sessions[s.id]
+    H.eq(bs.status, "finished")
+    H.eq(bob.stats.db.games, 0, "provisional finish not recorded yet")
+    bob.Hub:HandleSystemMessage("Alice rolls 50 (1-100)")
+    H.eq(bs.status, "active", "corrected by the real roll")
+    bob.Hub:HandleSystemMessage("Bob rolls 1 (1-50)")
+    H.eq(bs.status, "finished")
+    H.eq(bob.stats.db.wins, 0)
+    H.eq(bob.stats.db.losses, 1)
+    H.eq(#bob.stats.db.history, 1)
+end)
+
+H.test("a provisional finish is recorded once confirmed or after the correction window", function()
+    local net, alice, bob = party("Alice", "Bob")
+    local s1 = assert(alice.DeathRoll:Challenge("Bob", 100))
+    net:Deliver()
+    bob.DeathRoll:Accept()
+    net:Deliver()
+    rol(bob, "Alice", "PARTY", s1.id, "Alice-Realm", "Bob-Realm", 100, 1, "Alice-Realm", 1, 100, "i")
+    net:Tick(bob.Settings.Get("peerGrace"))
+    H.eq(bob.stats.db.wins, 0)
+    bob.Hub:HandleSystemMessage("Alice rolls 1 (1-100)")
+    H.eq(bob.stats.db.wins, 1, "recorded when the /roll confirms it")
+    H.eq(bob.stats.db.unverifiedGames, 0)
+
+    net.outbox = {}
+    alice.DeathRoll:Cancel() -- Alice's client never saw the game end
+    net:Deliver()
+    H.eq(bob.DeathRoll.sessions[s1.id].status, "finished", "a finished game can't be cancelled")
+    local s2 = assert(alice.DeathRoll:Challenge("Bob", 100))
+    net:Deliver()
+    bob.DeathRoll:Accept()
+    net:Deliver()
+    rol(bob, "Alice", "PARTY", s2.id, "Alice-Realm", "Bob-Realm", 100, 1, "Alice-Realm", 1, 100, "i")
+    net:Tick(bob.Settings.Get("peerGrace"))
+    H.eq(bob.stats.db.wins, 1)
+    net:Tick(bob.DeathRollSession.CONFIRM_WINDOW + 0.5)
+    H.eq(bob.stats.db.wins, 2, "recorded once it can't be corrected any more")
+    H.eq(bob.stats.db.unverifiedGames, 1)
+end)
+
+H.test("spectated games are dropped when a player leaves the group or the game goes idle", function()
+    local net, alice, bob, cara = party("Alice", "Bob", "Cara")
+    local s = assert(alice.DeathRoll:Challenge("Bob", 100))
+    net:Deliver()
+    bob.DeathRoll:Accept()
+    net:Deliver()
+    H.eq(cara.DeathRoll:FocusSession().id, s.id)
+    net.group[bob] = nil
+    cara.Fire("GROUP_CHANGED")
+    H.eq(cara.DeathRoll.sessions[s.id], nil)
+    H.eq(cara.DeathRoll:FocusSession(), nil)
+    H.ok(has(cara.events, "removed"))
+    H.ok(alice.DeathRoll.sessions[s.id], "players keep their own game")
+
+    net.group[bob] = true
+    net.outbox = {}
+    alice.DeathRoll:Cancel()
+    local s2 = assert(alice.DeathRoll:Challenge("Bob", 100))
+    net:Deliver()
+    bob.DeathRoll:Accept()
+    net:Deliver()
+    H.ok(cara.DeathRoll.sessions[s2.id])
+    net:Tick(cara.DeathRoll.SPECTATOR_IDLE + 1)
+    H.eq(cara.DeathRoll.sessions[s2.id], nil, "idle tracker expired")
+end)
+
+H.test("players can't report the other player's rolls or force a game on someone", function()
+    local net, alice, bob = party("Alice", "Bob")
+    local s = assert(alice.DeathRoll:Challenge("Bob", 100))
+    net:Deliver()
+    bob.DeathRoll:Accept()
+    net:Deliver()
+    -- Bob claims Alice rolled a 1 on her own client.
+    rol(alice, "Bob", "PARTY", s.id, "Alice-Realm", "Bob-Realm", 100, 1, "Alice-Realm", 1, 100, "i")
+    rol(alice, "Bob", "PARTY", s.id, "Alice-Realm", "Bob-Realm", 100, 5, "Alice-Realm", 1, 100, "i")
+    net:Tick(5)
+    local as = alice.DeathRoll.sessions[s.id]
+    H.eq(as.status, "active")
+    H.eq(as.step, 0)
+    H.eq(alice.stats.db.losses, 0)
+
+    -- A stranger whispers a roll report for a game "between" Cara and Alice.
+    local _, cara = party("Cara")
+    rol(cara, "Mallory", "WHISPER", "zz", "Mallory-Realm", "Cara-Realm", 100, 1, "Mallory-Realm", 50, 100, "i")
+    rol(cara, "Mallory", "WHISPER", "zy", "Cara-Realm", "Mallory-Realm", 100, 1, "Mallory-Realm", 50, 100, "i")
+    H.eq(cara.DeathRoll:MyGame(), nil)
+    H.eq(next(cara.DeathRoll.sessions), nil)
+    -- Nor can strangers create spectator trackers for players outside our group.
+    local P = cara.Protocol
+    cara.Comm:OnAddonMessage(P.PREFIX, assert(P.Encode("DR", "INV", "zx", "Mallory-Realm", "Victim-Realm", 100, "i")), "WHISPER", "Mallory")
+    H.eq(next(cara.DeathRoll.sessions), nil)
+end)

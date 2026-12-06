@@ -15,7 +15,7 @@ Slash.HELP = {
     "/fgh set <option> on|off - options: " .. table.concat(Settings.toggles, ", "),
     "/fgh settings - show current options",
     "/fgh status - compatibility and messaging diagnostics",
-    "/fgh resetstats confirm - wipe your local stats",
+    "/fgh resetstats confirm - wipe this character's stats",
     "Roll results always come from Blizzard's /roll. No gold is handled.",
 }
 
@@ -76,9 +76,9 @@ function Slash.Handle(input)
     elseif cmd == "resetstats" then
         if (words[2] or ""):lower() == "confirm" then
             ns.stats:Reset()
-            ns.Print("Stats reset.")
+            ns.Print("Stats reset for this character.")
         else
-            ns.Print("This wipes your local stats. Type /fgh resetstats confirm")
+            ns.Print("This wipes this character's stats. Type /fgh resetstats confirm")
         end
     else
         ns.Print("Unknown command. Type /fgh help")

@@ -105,6 +105,7 @@ function Effects:StopAll()
 end
 
 local function onDeathRoll(kind, s)
+    if not s then return end
     local player = ns.PlayerName()
     local mine = s:IsParticipant(player)
     if not mine and not Settings.Get("spectate") then return end

@@ -196,7 +196,9 @@ local function registerInvitePopup()
 end
 
 ns.On("DEATHROLL", function(kind, s)
-    if kind == "invited" and ns.Util.SameName(s.guest, ns.PlayerName()) and type(StaticPopup_Show) == "function" then
+    if not s then
+        -- a spectated game was dropped; just redraw
+    elseif kind == "invited" and ns.Util.SameName(s.guest, ns.PlayerName()) and type(StaticPopup_Show) == "function" then
         registerInvitePopup()
         UI.inviteId = s.id
         StaticPopup_Show(INVITE_POPUP, ns.Util.ShortName(s.host), tostring(s.limit), { id = s.id })

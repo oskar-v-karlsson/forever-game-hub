@@ -9,6 +9,7 @@ frame:RegisterEvent("CHAT_MSG_ADDON")
 frame:RegisterEvent("CHAT_MSG_SYSTEM")
 frame:RegisterEvent("PLAYER_REGEN_DISABLED")
 frame:RegisterEvent("PLAYER_REGEN_ENABLED")
+frame:RegisterEvent("GROUP_ROSTER_UPDATE")
 
 local function onLogin()
     local compat = ns.Compat:Check()
@@ -27,7 +28,7 @@ end
 frame:SetScript("OnEvent", function(_, event, ...)
     if event == "ADDON_LOADED" then
         if ... == ADDON_NAME then
-            ForeverGameHubDB = ns.InitDB(ForeverGameHubDB)
+            ForeverGameHubDB, ForeverGameHubCharDB = ns.InitDB(ForeverGameHubDB, ForeverGameHubCharDB)
         end
     elseif event == "PLAYER_LOGIN" then
         onLogin()
@@ -39,5 +40,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
         ns.Fire("COMBAT", true)
     elseif event == "PLAYER_REGEN_ENABLED" then
         ns.Fire("COMBAT", false)
+    elseif event == "GROUP_ROSTER_UPDATE" then
+        ns.Fire("GROUP_CHANGED")
     end
 end)

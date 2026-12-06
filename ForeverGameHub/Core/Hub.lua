@@ -60,11 +60,14 @@ function Hub:Tick(now)
     end
 end
 
-function ns.InitDB(saved)
+-- `saved` is account-wide (settings, frame positions); `charSaved` is per character (stats).
+function ns.InitDB(saved, charSaved)
     saved = type(saved) == "table" and saved or {}
-    saved.stats = saved.stats or {}
-    ns.db = saved
+    charSaved = type(charSaved) == "table" and charSaved or {}
+    saved.stats = nil -- pre-release builds kept stats account-wide; they can't be attributed to a character
+    charSaved.stats = charSaved.stats or {}
+    ns.db, ns.charDb = saved, charSaved
     ns.Settings.Init(saved)
-    ns.stats = ns.Stats.New(saved.stats)
-    return saved
+    ns.stats = ns.Stats.New(charSaved.stats)
+    return saved, charSaved
 end

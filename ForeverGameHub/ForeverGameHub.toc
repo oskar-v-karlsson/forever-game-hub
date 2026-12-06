@@ -5,6 +5,7 @@
 ## Version: 0.1.0
 ## AllowLoadGameType: forever
 ## SavedVariables: ForeverGameHubDB
+## SavedVariablesPerCharacter: ForeverGameHubCharDB
 ## IconTexture: Interface\Icons\INV_Misc_Dice_01
 
 Core\Namespace.lua

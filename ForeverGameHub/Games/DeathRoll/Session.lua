@@ -59,11 +59,19 @@ function Session:CurrentRoller()
     if self.status == "active" then return self.players[self.turn] end
 end
 
-function Session:IsOpen() return self.status == "invited" or self.status == "active" end
+-- "accepting": the guest said yes but the host hasn't confirmed the start yet.
+function Session:IsOpen() return self.status == "invited" or self.status == "accepting" or self.status == "active" end
 
 function Session:IsVerified() return self.unverified == 0 and not self.resynced end
 
 function Session:LastRoll() return self.rolls[#self.rolls] end
+
+-- True while the latest roll is an unverified peer report that a system roll could still correct.
+function Session:IsProvisional(now)
+    local last = self:LastRoll()
+    return last ~= nil and last.source ~= "system" and not last.resync
+        and (now or 0) - (last.at or 0) <= Session.CONFIRM_WINDOW
+end
 
 function Session:FindStep(step)
     for i = #self.rolls, 1, -1 do
@@ -82,8 +90,16 @@ end
 
 local function touch(self, now) self.updatedAt = now or self.updatedAt end
 
-function Session:Accept(now)
+function Session:BeginAccept(now)
     if self.status ~= "invited" then return false end
+    self.status = "accepting"
+    self.acceptAt = now
+    touch(self, now)
+    return true
+end
+
+function Session:Accept(now)
+    if self.status ~= "invited" and self.status ~= "accepting" then return false end
     self.status = "active"
     touch(self, now)
     return true
@@ -107,8 +123,16 @@ function Session:Cancel(by, reason, now)
     return true
 end
 
-function Session:Expire(now, timeout)
-    if self.status ~= "invited" or now - self.createdAt < timeout then return false end
+-- Expires an unanswered invite (timeout) or an acceptance the host never confirmed (ackTimeout).
+function Session:Expire(now, timeout, ackTimeout)
+    if self.status == "invited" then
+        if now - self.createdAt < timeout then return false end
+    elseif self.status == "accepting" then
+        if now - (self.acceptAt or self.createdAt) < (ackTimeout or timeout) then return false end
+        self.reason = "noconfirm"
+    else
+        return false
+    end
     self.status = "expired"
     touch(self, now)
     return true
@@ -200,7 +224,8 @@ function Session:Tick(now, grace)
 end
 
 -- Adopts a peer-reported position after missing earlier messages/rolls (e.g. a late spectator).
-function Session:Resync(step, roller, value, max, now)
+-- source "system" means this client saw the Blizzard roll for that step itself; earlier steps stay unverified.
+function Session:Resync(step, roller, value, max, now, source)
     step, value, max = Util.ToInt(step, 1), Util.ToInt(value, 1), Util.ToInt(max, 1)
     if not (step and value and max) or value > max or max > self.limit then return "ignored", "invalid" end
     local idx = self:IndexOf(roller)
@@ -209,9 +234,9 @@ function Session:Resync(step, roller, value, max, now)
     self.step = step
     self.rolls[#self.rolls + 1] = {
         step = step, roller = self.players[idx], playerIndex = idx,
-        value = value, max = max, source = "peer", resync = true, at = now,
+        value = value, max = max, source = source == "system" and "system" or "peer", resync = true, at = now,
     }
-    self.unverified = self.unverified + 1
+    if source ~= "system" then self.unverified = self.unverified + 1 end
     self.resynced = true
     self.pending = nil
     touch(self, now)
