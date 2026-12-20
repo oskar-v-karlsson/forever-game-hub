@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: Forever Game Hub
-## Notes: Party games for WoW Forever, starting with Death Roll. Spectator popups, sounds, local stats and honour-based wagers (the addon never moves gold).
+## Notes: Party games for WoW Forever: Death Roll and Blackjack. Spectator popups, sounds, local stats and honour-based wagers (the addon never moves gold).
 ## Author: oskar-v-karlsson
 ## Version: 0.1.0
 ## AllowLoadGameType: forever
@@ -9,6 +9,7 @@
 ## IconTexture: Interface\Icons\INV_Misc_Dice_01
 
 Core\Namespace.lua
+Core\Hash.lua
 Core\Settings.lua
 Core\Stats.lua
 Core\Ledger.lua
@@ -19,11 +20,15 @@ Core\Comm.lua
 Core\Hub.lua
 Games\DeathRoll\Session.lua
 Games\DeathRoll\DeathRoll.lua
+Games\Blackjack\Rules.lua
+Games\Blackjack\Blackjack.lua
 UI\Style.lua
 UI\Effects.lua
 UI\HubFrame.lua
 UI\Spectator.lua
+UI\BlackjackTable.lua
 UI\MinimapButton.lua
 Games\DeathRoll\Panel.lua
+Games\Blackjack\Panel.lua
 Core\Slash.lua
 Core\Init.lua

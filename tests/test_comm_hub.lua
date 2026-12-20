@@ -149,7 +149,7 @@ H.test("hub registers additional games that receive their own messages", functio
     function game:OnMessage(msg, sender) got[#got + 1] = { msg = msg, sender = sender } end
     function game:OnSystemRoll(name, value) got.roll = { name, value } end
     ns.Hub:RegisterGame(game)
-    H.eq(#ns.Hub:GetGames(), 2)
+    H.eq(#ns.Hub:GetGames(), 3, "Death Roll, Blackjack and the new game")
     ns.Comm:OnAddonMessage("FGHub", "1^TRIV^Q^42", "PARTY", "Bob")
     H.eq(#got, 1)
     H.eq(got[1].msg.type, "Q")

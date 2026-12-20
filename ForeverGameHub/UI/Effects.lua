@@ -15,6 +15,11 @@ local SOUNDS = {
     win = { "IG_QUEST_LIST_COMPLETE", "READY_CHECK" },
     lose = { "IG_QUEST_FAILED", "IG_QUEST_LOG_ABANDON_QUEST", "RAID_WARNING" },
     finale = { "RAID_WARNING", "READY_CHECK" },
+    -- Blackjack
+    card = { "U_CHAT_SCROLL_BUTTON", "IG_MAINMENU_OPTION_CHECKBOX_ON" },
+    bust = { "IG_QUEST_FAILED", "IG_QUEST_LOG_ABANDON_QUEST" },
+    natural = { "IG_QUEST_LIST_COMPLETE", "READY_CHECK" },
+    reveal = { "IG_QUEST_LOG_OPEN", "IG_MAINMENU_OPEN" },
 }
 
 function Effects:Sound(key)

@@ -28,8 +28,9 @@ function Ledger.New(db)
     return setmetatable({ db = db }, Ledger)
 end
 
---[[ entry = { chain, step, game, opponent, amount, dir = "owe" | "owed" | "none", at, verified }
-    One entry per double-or-nothing chain: a later game in the chain replaces an earlier one (debts aren't summed). ]]
+--[[ entry = { chain, step, game, kind, opponent, amount, dir = "owe" | "owed" | "none", at, verified }
+    One entry per double-or-nothing chain: a later game in the chain replaces an earlier one (debts aren't summed).
+    Blackjack (kind = "BJ") uses one chain per round, debtor and creditor (step 1), so a replayed round is a duplicate. ]]
 function Ledger:Record(e)
     if type(e) ~= "table" or not e.chain or not e.opponent then return false, "invalid" end
     local entries = self.db.entries
@@ -102,6 +103,7 @@ function Ledger.Describe(e)
         text = string.format("vs %s: debt cancelled by double or nothing", who)
     end
     if e.step and e.step > 1 then text = text .. string.format(" (double or nothing x%d)", e.step - 1) end
+    if e.kind == "BJ" then text = text .. " (Blackjack)" end
     if e.verified == false then text = text .. " (unverified rolls)" end
     return text
 end
