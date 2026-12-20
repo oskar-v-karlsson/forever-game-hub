@@ -22,9 +22,19 @@ local function defaults()
     }
 end
 
+local BLACKJACK_RECENT = 50
+
+local function blackjackDefaults()
+    return { rounds = 0, wins = 0, losses = 0, pushes = 0, naturals = 0, busts = 0, recent = {} }
+end
+
 function Stats.New(db)
     for k, v in pairs(defaults()) do
         if db[k] == nil then db[k] = v end
+    end
+    if type(db.blackjack) ~= "table" then db.blackjack = blackjackDefaults() end
+    for k, v in pairs(blackjackDefaults()) do
+        if db.blackjack[k] == nil then db.blackjack[k] = v end
     end
     return setmetatable({ db = db }, Stats)
 end
@@ -33,6 +43,7 @@ function Stats:Reset()
     local db = self.db
     for k in pairs(db) do db[k] = nil end
     for k, v in pairs(defaults()) do db[k] = v end
+    db.blackjack = blackjackDefaults()
 end
 
 local function alreadyRecorded(db, id)
@@ -133,4 +144,30 @@ function Stats:LeaderboardLines(n)
         lines[#lines + 1] = string.format("%d. %s - %dW / %dL", i, Util.ShortName(o.name), o.wins, o.losses)
     end
     return lines
+end
+
+-- One Blackjack round you played, recorded once per `key` (table and round id). `result` is "win", "lose" or "push".
+function Stats:RecordBlackjack(key, result, natural, bust, now)
+    local bj = self.db.blackjack
+    if result ~= "win" and result ~= "lose" and result ~= "push" then return false, "invalid" end
+    for _, k in ipairs(bj.recent) do
+        if k == key then return false, "duplicate" end
+    end
+    table.insert(bj.recent, 1, key)
+    while #bj.recent > BLACKJACK_RECENT do table.remove(bj.recent) end
+    bj.rounds = bj.rounds + 1
+    if result == "win" then bj.wins = bj.wins + 1 elseif result == "lose" then bj.losses = bj.losses + 1 else bj.pushes = bj.pushes + 1 end
+    if natural then bj.naturals = bj.naturals + 1 end
+    if bust then bj.busts = bj.busts + 1 end
+    bj.last = now
+    return true
+end
+
+function Stats:BlackjackLines()
+    local bj = self.db.blackjack
+    if bj.rounds == 0 then return { "Blackjack: no rounds yet." } end
+    return {
+        string.format("Blackjack rounds: %d   Wins: %d   Losses: %d   Pushes: %d", bj.rounds, bj.wins, bj.losses, bj.pushes),
+        string.format("Naturals: %d   Busts: %d", bj.naturals, bj.busts),
+    }
 end

@@ -570,3 +570,79 @@ H.test("wagers: invite text, stake on the card, double or nothing, pay now and t
         H.eq(#trades, 1)
     end)
 end)
+
+H.test("blackjack table popup: join, ready, deal, stand and the deck check, without touching the duel card", function()
+    local globals = foreverGlobals()
+    withAddon(globals, function(ns, fire, env)
+        fire("ADDON_LOADED", "ForeverGameHub")
+        fire("PLAYER_LOGIN")
+        local P, BJ, R, UIT = ns.Protocol, ns.Blackjack, ns.BlackjackRules, ns.BlackjackUI
+        local seq = 0
+        local function host(msgType, ...)
+            seq = seq + 1
+            fire("CHAT_MSG_ADDON", P.PREFIX, P.Encode("BJ", msgType, "t1", seq, ...), "PARTY", "Percy Fawcett")
+        end
+        local function sent(kind)
+            for _, item in ipairs(ns.Comm.queue) do
+                if item.payload:find("^%d+%^BJ%^" .. kind .. "%^") then return item.payload end
+            end
+        end
+        local function click(b) b._scripts.OnClick(b) end
+
+        SlashCmdList.FOREVERGAMEHUB("")
+        ns.UI:ShowPane("BJ")
+        local pane = ns.UI.panes.BJ.frame
+        H.ok(pane, "Blackjack has a hub pane")
+
+        host("OPN", 0)
+        local f = UIT.frame
+        H.ok(f and visible(f), "the table popup shows for a table in your group")
+        H.ok(visible(f.joinButton) and not visible(f.hitButton) and not visible(f.startButton), "spectator view: Join only")
+        click(f.joinButton)
+        H.ok(sent("JON"), "Join asks the host for a seat")
+        host("SEA", 1, "Cyrian Hollowlight", 0)
+        H.eq(f.seats[1].name:GetText(), "Cyrian Hollowlight")
+        H.eq(f.joinButton:GetText(), "Leave")
+        click(f.readyButton)
+        H.ok(sent("RDY"))
+        host("SEA", 1, "Cyrian Hollowlight", 1)
+
+        -- One player: positions 1 and 3 are the player's, 2 the dealer's up card. 10s 9s = 19 vs a 5s.
+        local deck = { 10, 5, 9 }
+        for c = 1, 52 do if c ~= 10 and c ~= 5 and c ~= 9 then deck[#deck + 1] = c end end
+        local deckText, salt = R.EncodeDeck(deck), "pepperpepper1234"
+        local fp = R.Fingerprint("t1", 1, salt, deckText)
+        local opening = R.EncodeCards({ { c = 10, i = 1 }, { c = 5, i = 2 }, { c = 9, i = 3 } })
+        host("DEA", 1, 0, fp, "1", opening)
+        H.eq(f.seats[1].cards:GetText(), "10s 9s")
+        H.eq(f.seats[1].label:GetText(), "19")
+        H.eq(f.dealerTotal:GetText(), "Shows 5")
+        H.ok(visible(f.hitButton) and f.hitButton._enabled, "your hand can hit")
+        H.ok(f.deck:GetText():find(fp:sub(1, 10), 1, true), "fingerprint shown")
+        click(f.standButton)
+        H.ok(sent("STA"))
+        host("STD", 1, 1, "s")
+        local dealer = R.EncodeCards((R.DealerPlay(deck, { c = 5, i = 2 }, 4)))
+        host("END", 1, dealer, salt, deckText)
+        local last = BJ.table.last
+        H.ok(last and last.verified, "deck verified")
+        H.ok(f.deck:GetText():find("verified", 1, true))
+        H.ok(f.seats[1].result:GetText() ~= "", "result shown")
+        env.now = env.now + BJ.SETTLE_DELAY
+        ns.Hub:Tick(env.now)
+        H.eq(ns.stats.db.blackjack.rounds, 1)
+        H.ok(#env.sounds > 0, "card and reveal sounds")
+        ns.UI:ShowPane("stats")
+        H.ok(ns.UI.panes.stats.frame and true)
+        H.eq(ns.Spectator.frame, nil, "the Death Roll duel card was never built")
+
+        -- Closing hides it; /fgh bj brings it back.
+        click(f.closeButton)
+        H.ok(not f._shown)
+        SlashCmdList.FOREVERGAMEHUB("bj")
+        H.ok(f._shown)
+        host("CLS")
+        H.ok(not f._shown, "the popup hides when the table closes")
+        H.eq(BJ.table, nil)
+    end)
+end)

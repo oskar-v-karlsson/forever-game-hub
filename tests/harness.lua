@@ -5,6 +5,7 @@ local H = { failures = 0, passed = 0, current = nil }
 H.ROOT = "ForeverGameHub/"
 H.ADDON_FILES = {
     "Core/Namespace.lua",
+    "Core/Hash.lua",
     "Core/Settings.lua",
     "Core/Stats.lua",
     "Core/Ledger.lua",
@@ -15,6 +16,8 @@ H.ADDON_FILES = {
     "Core/Hub.lua",
     "Games/DeathRoll/Session.lua",
     "Games/DeathRoll/DeathRoll.lua",
+    "Games/Blackjack/Rules.lua",
+    "Games/Blackjack/Blackjack.lua",
     "Core/Slash.lua",
 }
 

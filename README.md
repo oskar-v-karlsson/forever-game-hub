@@ -1,6 +1,6 @@
 # Forever Game Hub
 
-A party-games addon for **World of Warcraft: Forever**. The first game is **Death Roll**. Party and raid members watching a game see a live duel-card popup, banners and sound effects, and each player keeps local stats. The hub is built so that more games can be added later.
+A party-games addon for **World of Warcraft: Forever** with two games: **Death Roll** and **Blackjack**. Party and raid members watching a game see a live popup, banners and sound effects, and each player keeps local stats. The hub is built so that more games can be added later.
 
 > **Wagers are honour-based. The addon never moves gold.** It only agrees on the stake, records who owes whom and reminds you. Debts are settled by trade or mail, and the addon never fills in a trade amount.
 
@@ -49,6 +49,45 @@ Every effect can be turned off (see Settings below).
 - **The ledger** (the hub's **Wagers** tab, or `/fgh wagers`) lists open debts and a settled history. It is stored per character. Each side records its own entry once the chain is settled, meaning the result is confirmed and double or nothing was declined, timed out or not offered in time. Logging out or `/reload` settles open wagers right away with the current result, since games aren't saved; an accepted double or nothing that finishes afterwards still replaces it. Unverified results are marked. Mark a debt paid with **Paid** or `/fgh paid <n>`.
 - **Pay now** (on the loser's end card, in the Wagers tab, or `/fgh pay`) opens a trade window with the winner when they are in your group and nearby. Enter the gold yourself; the addon prints the amount but never sets it. If trading isn't possible, it tells you to use the mail.
 
+## Blackjack
+
+One player opens a table for the party or raid (hub **Blackjack** tab → **Open table**, or `/fgh bj open`). There is one table per group. The host's addon shuffles and deals; nobody picks cards. The host can take a seat and play, or just host.
+
+- **Seats:** up to five players. Join between rounds only (**Join** in the table popup or hub, `/fgh bj join`). Everyone else in the group with the addon can watch, even when the table is full or a round is running.
+- **Ready and stake:** each seated player presses **Ready**, which accepts the table's current stake. The host presses **Start Round**. If anyone seated isn't ready, a 20-second ready check runs; whoever still isn't ready sits that round out. The stake locks when the cards are dealt. Changing it (**Set for next round**, `/fgh bj stake 20g`) clears everyone's Ready, so players accept the new amount before the next deal.
+- **The deal:** a standard 52-card deck, freshly shuffled every round. Each player gets two cards face up; the dealer shows one card and draws the second only after every player has finished.
+- **Playing:** everyone acts at the same time with **Hit** or **Stand**. You have 30 seconds per decision; an unfinished hand then stands. 21 stands automatically and a bust ends the hand. No split, double down or insurance.
+- **Values:** Ace counts 1 or 11, face cards 10. A **natural** (Ace and a ten-value card as the first two cards) beats any other 21; natural against natural is a push.
+- **The dealer** hits below 17 and stands on every 17, including soft 17. A dealer bust beats every hand that didn't bust. Each player wins, loses or pushes against the dealer on their own.
+- **Leaving:** leaving your seat or the group mid-round stands your hand; the seat opens after the round. If the host leaves or stops responding (45 seconds), or the host's addon messages fail, the round is **void** and nobody owes anything. There's no host migration: someone opens a new table.
+
+### Gold (optional, honour-based)
+
+Tables start as free play. The host can set a fixed stake per player. As with Death Roll, **the addon never holds, moves or checks gold**: it records who owes whom in the **Wagers** tab, where **Paid** and **Pay now** work the same way. Only play for gold with friends and guildmates you trust.
+
+- The dealer is not a player and never wins or keeps gold. Players who lose to the dealer pay their stake, split equally among the players who beat the dealer. A push pays nothing. If nobody wins or nobody loses, no gold changes hands.
+- Debts are direct, player to player. Example: five players at 10g, two win and three lose. Each loser owes each winner 5g, so each winner collects 15g.
+- Gold that doesn't split evenly goes one piece at a time to the winners in seat order, continuing round-robin from one loser to the next (three winners and one loser at 10g: 4g, 3g, 3g).
+- Each client works out the results and the debts from its own copy of the round, after checking the deck (below). It never records a debt just because the host says so. Each player records only their own debts and credits, once per round, so a replayed message can't add a debt twice.
+
+### Host-dealt: what the deck check proves
+
+Blackjack doesn't use `/roll` or system chat. The host's addon shuffles locally, so every table says **Host-dealt**.
+
+1. Before dealing, the host broadcasts a **fingerprint**: the SHA-256 hash of a random salt plus the entire shuffled deck. The undealt deck stays on the host's client; it isn't in any message, snapshot or late spectator's sync.
+2. At the end of the round, the host reveals the salt and the deck in one addon message.
+3. Every client recomputes the hash and checks that every dealt card is the deck's card at its position, in deal order: the opening deal, each hit off the top, and the dealer's draws by the dealer rules. A mismatch flags the round and blocks gold settlement for it.
+
+This proves the host didn't swap cards mid-round. It **doesn't** prove the original shuffle was fair: a modified host addon could stack the deck before committing to it. Only sit at tables hosted by people you trust.
+
+Your own client also checks the host's actions on **your** hand: a card you didn't ask for, a stand you didn't make or an early timeout disputes the round. The dispute is broadcast to the table, and no gold is recorded for that round. Clients record a finished round's gold 5 seconds after it ends, so a dispute raised by the round's last action still counts everywhere.
+
+### The table popup
+
+The popup shows the dealer, five seats (cards, totals, timers, Ready state and results), the stake, the fingerprint and the deck check. Seated players get **Join/Leave**, **Ready**, **Hit** and **Stand**; the host also gets **Start Round**. Spectators see the same table without buttons. Cards flip in, and busts, naturals and the dealer's reveal get banners and sounds, all following the shared Settings. Close the popup with its close button; reopen it with **Show table** or `/fgh bj`. The Death Roll duel card is separate.
+
+The **Stats** tab adds per-character Blackjack rounds, wins, losses, pushes, naturals and busts, counted only for rounds whose deck check passed.
+
 ## Minimap button
 
 A dice button on the minimap ring opens and closes the hub, like `/fgh`. Drag it around the ring to move it; its position is saved account-wide. Its tooltip shows your current Death Roll game, if any: the opponent and whose turn it is. Hide it with `/fgh minimap off` or the Settings tab. The hub is also listed in the minimap's addon compartment menu, when the client has one; that entry stays even when the button is hidden.
@@ -65,7 +104,11 @@ A dice button on the minimap ring opens and closes the hub, like `/fgh`. Drag it
 | `/fgh double` | After losing a wager, offer double or nothing |
 | `/fgh wagers`, `/fgh paid <n>`, `/fgh pay` | List open wagers, mark one paid, or open a trade with whoever you owe |
 | `/fgh roll`, `/fgh cancel`, `/fgh rematch` | In-game actions |
-| `/fgh stats`, `/fgh lb` | Your stats and leaderboard |
+| `/fgh bj` | Show the Blackjack table popup |
+| `/fgh bj open`, `/fgh bj close` | Open or close a table for your group (host) |
+| `/fgh bj join`, `leave`, `ready`, `unready`, `hit`, `stand` | Player actions |
+| `/fgh bj start`, `/fgh bj stake <n>g` | Deal a round, or set the stake for the next one (host) |
+| `/fgh stats`, `/fgh lb` | Your stats (both games) and the Death Roll leaderboard |
 | `/fgh set <option> on\|off` | Change a setting |
 | `/fgh settings` | Show current settings |
 | `/fgh minimap on\|off` | Show or hide the minimap button |
@@ -89,7 +132,7 @@ A dice button on the minimap ring opens and closes the hub, like `/fgh`. Drag it
 
 The same settings are in the hub's Settings tab.
 
-## How results are verified
+## How Death Roll results are verified
 
 - **Blizzard's `/roll` is the only source of outcomes.** The addon never generates or picks numbers. The Roll button just calls the client's `RandomRoll(1, N)`.
 - Each client reads roll results from `CHAT_MSG_SYSTEM`. It parses them with the client's own localized `RANDOM_ROLL_RESULT` format string, so this works in any language and doesn't depend on English text.
@@ -156,6 +199,7 @@ make zip            # dist/ForeverGameHub-v<version>.zip
 
 The tests cover:
 - the Death Roll state machine
+- Blackjack rules (soft aces, naturals, dealer soft 17, busts, pushes), payouts and remainders, the SHA-256 deck check, and a multi-client table simulation: timers, stale/duplicate/out-of-turn messages, resyncs, late spectators, host loss, a tampered deck and disputes
 - message validation and the send queue
 - localized roll parsing
 - stats
@@ -183,6 +227,9 @@ Every push to `main` (a merged PR) makes a release automatically (`.github/workf
 - Wagers are honour-based. Each player records their own ledger entry, and nothing stops someone from not paying. Pay now relies on `InitiateTrade`, which only works with a nearby group member.
 - The game popup drops a spectated game when either player leaves your group, or after 5 minutes without activity.
 - Players outside your group are messaged by whisper, which may not reach every realm or faction. Spectating only works within your party or raid.
+- Blackjack is host-dealt: the deck check catches mid-round swaps but can't prove the shuffle was fair.
+- Blackjack tables live in memory. After a `/reload` a player's client resyncs from the host but can't confirm the stake it accepted: it asks to be marked unready, and if it was dealt into the running round, that round is disputed (no gold). The host reloading or logging out ends the table and voids the round. A client that misses the end of a round records nothing for it.
+- A dispute that arrives more than 5 seconds after a round ended doesn't undo entries already recorded.
 
 ## License
 

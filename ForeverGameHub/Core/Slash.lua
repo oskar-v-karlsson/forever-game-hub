@@ -13,6 +13,7 @@ Slash.HELP = {
     "/fgh double - after losing a wager, offer double or nothing (same starting number, twice the stake)",
     "/fgh wagers - open wagers; /fgh paid <n> marks one paid; /fgh pay opens a trade with who you owe",
     "/fgh roll - roll for your turn (same as /roll N)",
+    "/fgh bj - show the Blackjack table; /fgh bj open | close | join | leave | ready | unready | hit | stand | start | stake <n>g",
     "/fgh cancel | rematch",
     "/fgh stats | lb - your stats and leaderboard",
     "/fgh set <option> on|off - options: " .. table.concat(Settings.toggles, ", "),
@@ -21,7 +22,7 @@ Slash.HELP = {
     "/fgh status - compatibility, messaging and name diagnostics",
     "/fgh debug names - show how the client reports player names",
     "/fgh resetstats confirm - wipe this character's stats",
-    "Roll results always come from Blizzard's /roll. Wagers are honour-based: the addon never moves gold; settle by trade or mail.",
+    "Death Roll results always come from Blizzard's /roll; Blackjack is host-dealt with a deck check. Wagers are honour-based: the addon never moves gold; settle by trade or mail.",
 }
 
 local BOOL = { on = true, off = false, ["true"] = true, ["false"] = false, ["1"] = true, ["0"] = false, yes = true, no = false }
@@ -55,6 +56,35 @@ function Slash.ParseChallenge(words, first)
     end
     local name = last >= first and table.concat(words, " ", first, last) or nil
     return name, limit, wager
+end
+
+function Slash.Blackjack(sub, arg)
+    local BJ = ns.Blackjack
+    if sub == "" or sub == "show" then
+        if not (ns.BlackjackUI and ns.BlackjackUI:ShowPopup()) then
+            if BJ.table then
+                ns.Print(ns.Blackjack.DescribeTable(BJ.table, ns.PlayerName()))
+            else
+                ns.Print("No Blackjack table in your group. /fgh bj open starts one.")
+            end
+        end
+    elseif sub == "open" then
+        report(BJ:OpenTable())
+        if ns.BlackjackUI then ns.BlackjackUI:ShowPopup() end
+    elseif sub == "close" then report(BJ:CloseTable())
+    elseif sub == "join" or sub == "sit" then report(BJ:Join())
+    elseif sub == "leave" then report(BJ:Leave())
+    elseif sub == "ready" then report(BJ:Ready(true))
+    elseif sub == "unready" then report(BJ:Ready(false))
+    elseif sub == "hit" then report(BJ:Hit())
+    elseif sub == "stand" then report(BJ:Stand())
+    elseif sub == "start" or sub == "deal" then report(BJ:StartRound())
+    elseif sub == "stake" then
+        local stake, err = BJ:SetStake(arg)
+        if stake then ns.Print("Stake for the next round: " .. (stake > 0 and ns.Util.Gold(stake) or "free play")) else ns.Print(err) end
+    else
+        ns.Print("Usage: /fgh bj [open | close | join | leave | ready | unready | hit | stand | start | stake <n>g]")
+    end
 end
 
 function Slash.Handle(input)
@@ -100,8 +130,11 @@ function Slash.Handle(input)
         report(DR:Rematch())
     elseif cmd == "roll" then
         report(DR:Roll())
+    elseif cmd == "bj" or cmd == "blackjack" then
+        Slash.Blackjack((words[2] or ""):lower(), words[3])
     elseif cmd == "stats" then
         printLines(ns.stats:SummaryLines())
+        printLines(ns.stats:BlackjackLines())
     elseif cmd == "lb" or cmd == "leaderboard" then
         local lines = ns.stats:LeaderboardLines(10)
         printLines(#lines > 0 and lines or { "No games yet." })

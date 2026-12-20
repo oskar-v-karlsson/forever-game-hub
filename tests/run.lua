@@ -13,6 +13,7 @@ local files = {
     "tests/test_minimap.lua",
     "tests/test_names.lua",
     "tests/test_wagers.lua",
+    "tests/test_blackjack.lua",
     "tests/test_style.lua",
     "tests/test_ui_smoke.lua",
 }

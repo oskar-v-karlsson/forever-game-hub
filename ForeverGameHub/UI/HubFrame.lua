@@ -128,7 +128,7 @@ function UI:CreateStatsPane(parent)
     summary:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -8)
     local lbHeader = UI.MakeText(p, "GameFontNormal")
     lbHeader:SetPoint("TOPLEFT", summary, "BOTTOMLEFT", 0, -14)
-    lbHeader:SetText("Leaderboard (your record vs. each opponent)")
+    lbHeader:SetText("Death Roll leaderboard (your record vs. each opponent)")
     local lb = UI.MakeText(p, "GameFontHighlightSmall", 320)
     lb:SetPoint("TOPLEFT", lbHeader, "BOTTOMLEFT", 0, -6)
     local note = UI.MakeText(p, "GameFontDisableSmall", 320)
@@ -137,7 +137,10 @@ function UI:CreateStatsPane(parent)
 
     function p:Refresh()
         if not ns.stats then return end
-        summary:SetText(table.concat(ns.stats:SummaryLines(), "\n"))
+        local lines = ns.stats:SummaryLines()
+        lines[#lines + 1] = ""
+        for _, line in ipairs(ns.stats:BlackjackLines()) do lines[#lines + 1] = line end
+        summary:SetText(table.concat(lines, "\n"))
         local lines = ns.stats:LeaderboardLines(10)
         lb:SetText(#lines > 0 and table.concat(lines, "\n") or "No games yet.")
     end
